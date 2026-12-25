@@ -1,3 +1,5 @@
+import type { HistoryResult } from "../../shared/match";
+import { RiotHistory } from "../services/riot-history";
 import { ipcMain, dialog, app, type BrowserWindow } from "electron";
 import { IPC } from "../../shared/channels";
 import * as configService from "../services/config-service";
@@ -91,23 +93,26 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   handle(IPC.MATCH_LIST, () => []);
   handle(IPC.MATCH_GET, () => null);
 
+  const history = new RiotHistory();
+  handle(IPC.RIOT_HISTORY, async (): Promise<HistoryResult> => {
+    const review = engine.finishedMatch;
+    if (!review?.riotId || engine.engineState.gameDetected) return { ok: false, reason: "unavailable" };
+    const riot = configService.getAll().riot;
+    return history.load(review.riotId, riot?.apiKey || "", riot?.platform ?? "br1", review.abort.signal);
+  });
+
   handle(IPC.MATCH_LAST, async () => {
+    if (engine.engineState.gameDetected) return null;
+    const review = engine.finishedMatch;
+    if (review && !review.sessionId) return null;
     try {
-      const config = configService.getAll();
-      const gameDir = path.join(config.logging.logsDir, "game");
-      log("match:last loading from", gameDir);
+      const gameDir = path.join(configService.getAll().logging.logsDir, "game");
       const mod = await import("../../core/match-analyzer");
-      const sessions = await mod.listSessionSummaries(gameDir);
-      if (!sessions || sessions.length === 0) {
-        log("match:last no sessions found");
-        return null;
-      }
-      const last = sessions[0];
-      log("match:last analyzing session", last.sessionId);
-      const analysis = await mod.getSessionAnalysis(gameDir, last.sessionId);
-      return analysis;
-    } catch (error) {
-      console.error(TAG, "match:last error:", (error as Error).message);
+      const id = review?.sessionId ?? (await mod.listSessionSummaries(gameDir))[0]?.sessionId;
+      if (!id) return null;
+      const analysis = await mod.getSessionAnalysis(gameDir, id);
+      return engine.engineState.gameDetected || engine.finishedMatch !== review ? null : analysis;
+    } catch {
       return null;
     }
   });
@@ -171,6 +176,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
       // Mutate cached settings to reflect current config
       configMod.settings.ttsProvider = ttsProvider;
       configMod.settings.ttsEnabled = true;
+      configMod.settings.ttsVolume = currentConfig.tts.volume;
       configMod.settings.piperExecutable = currentConfig.tts.providers.piper.executablePath;
       configMod.settings.piperModelPath = currentConfig.tts.providers.piper.modelPath;
       configMod.settings.piperSpeaker = currentConfig.tts.providers.piper.speaker;

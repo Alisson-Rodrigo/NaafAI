@@ -1,13 +1,14 @@
 import { useState, useEffect } from "react";
 import type { StartupState } from "../shared/types";
 import AppShell from "./components/layout/AppShell";
+import CurrentMatch from "./pages/CurrentMatch";
 import Dashboard from "./pages/Dashboard";
 import MatchAnalysis from "./pages/MatchAnalysis";
 import Messages from "./pages/Messages";
 import Settings from "./pages/Settings";
 import PiperSetup from "./pages/PiperSetup";
 
-export type TabId = "dashboard" | "match" | "messages" | "settings";
+export type TabId = "dashboard" | "current" | "match" | "messages" | "settings";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
@@ -91,6 +92,7 @@ export default function App() {
   return (
     <AppShell activeTab={activeTab} onTabChange={setActiveTab} notice={piperRepairNotice}>
       {activeTab === "dashboard" && <Dashboard />}
+      {activeTab === "current" && <CurrentMatch onNavigate={setActiveTab} />}
       {activeTab === "match" && <MatchAnalysis />}
       {activeTab === "messages" && <Messages />}
       {activeTab === "settings" && <Settings />}

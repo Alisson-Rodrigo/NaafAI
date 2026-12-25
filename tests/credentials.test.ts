@@ -144,3 +144,10 @@ it("limits IPC to the trusted top frame and refuses endpoint or object replaceme
   await invoke(IPC.CONFIG_RESET);
   expect(alertsEnabled()).toBe(false);
 });
+
+it("rejects a supplied identity and untrusted platform before history access", async () => {
+  expect(await invoke(IPC.RIOT_HISTORY, "Someone#BR1")).toEqual({ ok: false, reason: "unavailable" });
+  await expect(invoke(IPC.CONFIG_SET, "riot.platform", "br1.example")).rejects.toThrow();
+  await invoke(IPC.CONFIG_SET, "riot.platform", "euw1");
+  expect(getPublicConfig().riot?.platform).toBe("euw1");
+});

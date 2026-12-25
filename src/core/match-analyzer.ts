@@ -13,6 +13,7 @@ type SnapshotEntry = {
   ts: string;
   sessionId: string;
   gameTime: number;
+  activePlayer?: RawEntry;
   data: Record<string, any>;
 };
 type TimelineItem = { itemID: number; displayName: string };
@@ -53,6 +54,7 @@ function normalizeSnapshots(entries: RawEntry[]): SnapshotEntry[] {
       ts: entry.ts,
       sessionId: entry.sessionId,
       gameTime: safeNumber(entry.gameTime ?? entry.data?.gameData?.gameTime),
+      activePlayer: entry.data.allPlayers[entry.activePlayerIndex],
       data: entry.data
     }))
     .sort((left, right) => left.gameTime - right.gameTime);
@@ -183,7 +185,7 @@ function buildItemTimeline(snapshots: SnapshotEntry[], activePlayerName: string)
   let previousItems: TimelineItem[] = [];
 
   for (const snapshot of snapshots) {
-    const player = snapshot.data.allPlayers.find((entry: RawEntry) => entry?.summonerName === activePlayerName);
+    const player = snapshot.activePlayer ?? snapshot.data.allPlayers.find((entry: RawEntry) => entry?.summonerName === activePlayerName);
     if (!player) continue;
 
     const currentItems: TimelineItem[] = (player.items ?? [])
@@ -355,7 +357,7 @@ function buildGoldSeries(sampledSnapshots: SnapshotEntry[]) {
 
 function buildLevelSeries(sampledSnapshots: SnapshotEntry[], activePlayerName: string) {
   return sampledSnapshots.map((snapshot) => {
-    const player = snapshot.data?.allPlayers?.find((entry: RawEntry) => entry?.summonerName === activePlayerName);
+    const player = snapshot.activePlayer ?? snapshot.data?.allPlayers?.find((entry: RawEntry) => entry?.summonerName === activePlayerName);
     return {
       time: snapshot.gameTime,
       clock: formatClock(snapshot.gameTime),
@@ -594,8 +596,8 @@ async function analyzeFile(filePath: string): Promise<SessionAnalysis> {
   const firstSnapshot = snapshots[0];
   const lastSnapshot = snapshots[snapshots.length - 1]!;
   const sessionId = lastSnapshot.sessionId ?? path.basename(filePath).replace(/^session-/, "").replace(/\.jsonl$/, "");
-  const activePlayerName = lastSnapshot.data?.activePlayer?.summonerName ?? "";
-  const activePlayerEntry = lastSnapshot.data?.allPlayers?.find((player: RawEntry) => player?.summonerName === activePlayerName) ?? null;
+  const activePlayerName = lastSnapshot.data?.activePlayer?.summonerName ?? lastSnapshot.activePlayer?.riotIdGameName ?? lastSnapshot.activePlayer?.riotId ?? "";
+  const activePlayerEntry = lastSnapshot.activePlayer ?? lastSnapshot.data?.allPlayers?.find((player: RawEntry) => player?.summonerName === activePlayerName) ?? null;
   const allPlayers = Array.isArray(lastSnapshot.data?.allPlayers) ? lastSnapshot.data.allPlayers : [];
   const playerLookup = buildPlayerLookup(allPlayers);
   const activeTeam: TeamCode = activePlayerEntry?.team === "CHAOS" ? "CHAOS" : "ORDER";

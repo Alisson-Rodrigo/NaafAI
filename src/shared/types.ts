@@ -1,3 +1,4 @@
+import type { CurrentMatch, Platform } from "./match";
 // ── Engine ──────────────────────────────────────────────
 
 export type EngineStatus =
@@ -10,6 +11,8 @@ export type EngineStatus =
 export interface EngineState {
   status: EngineStatus;
   gameDetected: boolean;
+  alertsEnabled: boolean;
+  currentMatch?: CurrentMatch;
   gameTime: number;
   activeChampion: string;
   lastMessage: string;
@@ -64,7 +67,7 @@ export interface MessageCategoryConfig {
 
 export interface FerroConfig {
   credentialsLocked?: boolean;
-  riot?: KeyField;
+  riot?: KeyField & { platform?: Platform };
   llm: {
     activeProvider: LLMProviderType;
     providers: {

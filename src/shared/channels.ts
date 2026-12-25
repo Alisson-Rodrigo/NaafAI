@@ -20,6 +20,7 @@ export const IPC = {
   // Match Analysis
   MATCH_LIST: "match:list",
   MATCH_GET: "match:get",
+  RIOT_HISTORY: "riot:history",
   MATCH_LAST: "match:last",
 
   // Voice listing

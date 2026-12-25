@@ -1,6 +1,10 @@
 // Cliente da Riot API (BR por padrão) respeitando 429/Retry-After.
 export type Fetch = typeof fetch;
 
+export class RiotError extends Error {
+  constructor(readonly status: number, readonly retrySeconds: number) { super(`Riot API ${status}`); }
+}
+
 export class RiotApi {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(
@@ -8,25 +12,24 @@ export class RiotApi {
     private platform = "br1",
     private region = "americas",
     private http: Fetch = fetch,
-    private gapMs = 1250, // ~100 requisições / 2 min
+    private gapMs = 1250,
+    private signal?: AbortSignal,
   ) {}
 
   private get<T>(host: string, path: string): Promise<T> {
     const run = async (): Promise<T> => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        await new Promise((r) => setTimeout(r, this.gapMs));
-        const res = await this.http(`https://${host}.api.riotgames.com${path}`, {
-          headers: { "X-Riot-Token": this.key }, redirect: "error",
-        });
-        if (res.status === 429) {
-          const wait = Number(res.headers.get("retry-after") ?? 1);
-          await new Promise((r) => setTimeout(r, wait * 1000));
-          continue;
-        }
-        if (!res.ok) throw new Error(`Riot API ${res.status}`);
-        return (await res.json()) as T;
+      await new Promise(resolve => setTimeout(resolve, this.gapMs));
+      this.signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(8000);
+      const res = await this.http(`https://${host}.api.riotgames.com${path}`, {
+        headers: { "X-Riot-Token": this.key }, redirect: "error",
+        signal: this.signal ? AbortSignal.any([this.signal, timeout]) : timeout,
+      });
+      if (!res.ok) {
+        const seconds = Number(res.headers.get("retry-after"));
+        throw new RiotError(res.status, Number.isFinite(seconds) && seconds > 0 ? seconds : 60);
       }
-      throw new Error("Limite da Riot API excedido");
+      return (await res.json()) as T;
     };
     const next = this.queue.then(run, run);
     this.queue = next.catch(() => undefined);
@@ -34,7 +37,7 @@ export class RiotApi {
   }
 
   account(name: string, tag: string) {
-    return this.get<{ puuid: string }>(this.region,
+    return this.get<{ puuid: string }>(this.region === "sea" ? "asia" : this.region,
       `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`);
   }
   activeGame(puuid: string) {

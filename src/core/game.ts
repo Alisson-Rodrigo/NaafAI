@@ -53,25 +53,42 @@ export async function getSnapshot(
     const response = await getClient().get("/liveclientdata/allgamedata");
     const allGameData = (response.data ?? {}) as Record<string, any>;
 
-    if (logGame) {
-      const gameTime = Number(allGameData?.gameData?.gameTime ?? 0);
-      await logGame("api_response", { gameTime, data: allGameData });
-    }
+    const activePlayer = allGameData.activePlayer;
+    const gameTime = allGameData.gameData?.gameTime;
+    if (!activePlayer || !Array.isArray(allGameData.allPlayers) || !Number.isFinite(gameTime) || gameTime < 0) return null;
 
-    const activePlayer = allGameData.activePlayer ?? {};
-    const activePlayerName = stripRiotTag(activePlayer.summonerName ?? "");
-    const allPlayers = Array.isArray(allGameData.allPlayers) ? allGameData.allPlayers : [];
-    const currentPlayer =
-      allPlayers.find((player: any) => {
-        const name = player?.riotIdGameName ?? stripRiotTag(player?.summonerName ?? "");
-        return name === activePlayerName;
-      }) ?? {};
+    const allPlayers: any[] = allGameData.allPlayers;
+    const fullId = (p: any): string | undefined => {
+      const tag = p.riotIdTagLine ?? p.riotIdTagline;
+      const id = p.riotId || (p.riotIdGameName && tag
+        ? `${p.riotIdGameName}#${tag}` : p.summonerName);
+      return typeof id === "string" && /^[^#]+#[^#]+$/.test(id) ? id : undefined;
+    };
+    const activeId = fullId(activePlayer);
+    const activePlayerName = stripRiotTag(activeId ?? activePlayer.riotIdGameName ?? activePlayer.summonerName ?? "");
+    if (!activePlayerName) return null;
+    // A game name alone is not unique. Never guess between two players with the same name.
+    const exact = activeId ? allPlayers.filter(p => fullId(p) === activeId) : [];
+    const matches = exact.length ? exact : allPlayers.filter(player => {
+      const id = fullId(player);
+      if (id && activeId) return false;
+      return (player.riotIdGameName ?? stripRiotTag(id ?? player.summonerName ?? "")) === activePlayerName;
+    });
+    const currentPlayer = matches[0];
+    if (matches.length !== 1 || !currentPlayer?.championName || !currentPlayer.scores) return null;
+    const { kills, deaths, assists, creepScore } = currentPlayer.scores;
+    if (![kills, deaths, assists, creepScore].every(n => Number.isInteger(n) && n >= 0)) return null;
+
+    if (logGame) {
+      await logGame("api_response", { gameTime, data: allGameData, activePlayerIndex: allPlayers.indexOf(currentPlayer) });
+    }
     const currentTeam = currentPlayer.team;
     const events = Array.isArray(allGameData?.events?.Events) ? allGameData.events.Events : [];
-    const currentScores = currentPlayer.scores ?? {};
 
     return {
-      gameTime: Number(allGameData?.gameData?.gameTime ?? 0),
+      gameTime,
+      activeRiotId: activeId ?? fullId(currentPlayer),
+      activePlayerCs: creepScore,
       activePlayerName,
       activePlayerChampion: currentPlayer.championName ?? "Unknown",
       activePlayerLevel: Number(currentPlayer.level ?? 0),
@@ -79,7 +96,7 @@ export async function getSnapshot(
       activePlayerRespawnTimer: Number(currentPlayer.respawnTimer ?? 0),
       activePlayerGold: Number(activePlayer.currentGold ?? 0),
       activePlayerTeam: currentTeam ?? "ORDER",
-      activePlayerKda: `${currentScores.kills ?? 0}/${currentScores.deaths ?? 0}/${currentScores.assists ?? 0}`,
+      activePlayerKda: `${kills}/${deaths}/${assists}`,
       activePlayerPosition: currentPlayer.position ?? "UNKNOWN",
       alliedPlayers: allPlayers
         .filter((player: any) => player?.team === currentTeam)

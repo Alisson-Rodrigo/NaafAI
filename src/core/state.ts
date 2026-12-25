@@ -96,8 +96,8 @@ export class LoopState implements LoopStateShape {
   }
 
   canRepeatMessage(messageKey: string, gameTime: number, cooldownSeconds: number): boolean {
-    const lastTime = this.lastMessageTimes.get(messageKey) ?? 0;
-    return gameTime - lastTime >= cooldownSeconds;
+    const lastTime = this.lastMessageTimes.get(messageKey);
+    return lastTime === undefined || gameTime - lastTime >= cooldownSeconds;
   }
 
   markMessageSpoken(messageKey: string, gameTime: number): void {

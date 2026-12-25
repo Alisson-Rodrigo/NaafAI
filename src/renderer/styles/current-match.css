@@ -1,0 +1,71 @@
+.live-panel {
+  --live-color: #66f3dc;
+  display: grid;
+  gap: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.live-panel[data-phase="interrupted"] { --live-color: #f9cf89; }
+.live-panel[data-phase="waiting"] { --live-color: #aec6de; }
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--live-color);
+  font-size: 14px;
+}
+.live-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 12px currentColor;
+}
+.live-banner {
+  display: flex;
+  align-items: center;
+  min-height: 214px;
+  padding: 32px 5%;
+  border-radius: 18px;
+  border: 1px solid #7ee8e733;
+  background: linear-gradient(90deg, #06182d 8%, #081d35dd 43%, transparent 84%),
+    url("/guardian.png") 75% 24% / cover no-repeat, #081d35;
+}
+.live-banner > div { max-width: 64%; }
+.live-banner h3 {
+  margin: 8px 0;
+  font: 700 clamp(26px, 3.6vw, 38px)/1.14 var(--font-display);
+  letter-spacing: -.025em;
+}
+.live-caption, .live-counters dt {
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  color: #8fdddb;
+}
+.live-banner p:last-child { color: #c3d1e3; font-size: 15px; line-height: 1.6; }
+.live-banner p.live-clock { color: var(--live-color); font-size: 23px; }
+.live-clock span { font-size: 14px; color: #c3d1e3; }
+.live-counters { display: grid; grid-template-columns: 1.25fr repeat(3, 1fr); gap: 12px; }
+.live-counters div {
+  border-radius: 14px;
+  border: 1px solid #ffffff12;
+  background: linear-gradient(145deg, #0c263d, #0a1b30);
+  padding: 20px;
+}
+.live-counters dd:first-of-type { font: 600 32px var(--font-display); margin: 10px 0 6px; }
+.live-counters dd:last-child { color: #a6bbd1; font-size: 12px; }
+.live-panel button, .live-panel summary { cursor: pointer; }
+@media (max-width: 800px) {
+  .live-counters { grid-template-columns: repeat(2, 1fr); }
+  .live-banner > div { max-width: 70%; }
+}
+
+@media (max-height: 650px) {
+  main > div:has(> .live-panel) { padding-block: 18px; }
+  .live-panel { gap: 12px; }
+  .live-banner { min-height: 168px; padding-block: 16px; }
+  .live-counters div { padding: 14px 16px; }
+  .live-counters dd:first-of-type { margin: 5px 0 2px; }
+}

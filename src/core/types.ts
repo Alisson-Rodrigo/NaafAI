@@ -74,6 +74,9 @@ export interface GameEvent {
 }
 
 export interface GameSnapshot {
+  activePlayerCs?: number;
+  csOneMinuteAgo?: number;
+  activeRiotId?: string;
   gameTime: number;
   activePlayerName: string;
   activePlayerChampion: string;

@@ -466,6 +466,7 @@ function collectEventTriggers(
       const lane = detectLane(turretName);
       const tier = detectTier(turretName);
       const allied = isAllyTurret(turretName, snapshot.activePlayerTeam);
+      if (/TORDER|TCHAOS/i.test(turretName)) triggers.push((allied ? "perdemos torre " : "caiu torre ") + lane);
       const hint = turretRotationHint(lane, snapshot, allied);
       const tierLabel = tier ? `[${tier}] ` : "";
       triggers.push(`${tierLabel}${hint}`);
@@ -564,7 +565,9 @@ function collectLevelTriggers(snapshot: GameSnapshot, state: LoopStateShape): st
   const triggers: string[] = [];
   const currentLevel = snapshot.activePlayerLevel;
 
-  if (currentLevel > state.lastActiveLevel && KEY_LEVELS.has(currentLevel)) {
+  const crossedMilestone = state.lastActiveLevel > 0 &&
+    [...KEY_LEVELS].some(level => state.lastActiveLevel < level && currentLevel >= level);
+  if (currentLevel > state.lastActiveLevel && (KEY_LEVELS.has(currentLevel) || crossedMilestone)) {
     if (currentLevel === 6) {
       triggers.push("ult disponível");
     } else {

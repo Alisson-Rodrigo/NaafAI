@@ -49,3 +49,29 @@ describe("scaleWavVolume", () => {
     expect(result.readInt16LE(44)).toBe(10000);
   });
 });
+
+describe("Piper Windows", () => {
+  it("retira os cinco ditongos incompatíveis de Jeff da cópia usada pela CLI", async () => {
+    const { piperConfigForCli } = await import("../src/core/voice.js");
+    const phonemes = { a: [2], ɪ: [5], "𐀀": [6], aɪ: [161], aʊ: [162], ɔɪ: [163], eɪ: [164], oʊ: [165] };
+    const original = { phoneme_type: "espeak", phoneme_id_map: phonemes, num_symbols: 256 };
+    expect(JSON.parse(piperConfigForCli(JSON.stringify(original))!)).toEqual({
+      ...original, phoneme_id_map: { a: [2], ɪ: [5], "𐀀": [6] },
+    });
+  });
+
+  it("usa o original quando o mapa já é compatível", async () => {
+    const { piperConfigForCli } = await import("../src/core/voice.js");
+    expect(piperConfigForCli(JSON.stringify({ phoneme_type: "espeak", phoneme_id_map: { a: [2] } }))).toBeUndefined();
+  });
+});
+
+it("prepares Brazilian Portuguese speech while preserving the written counters", async () => {
+  const { spokenPortuguese, piperConfigForCli } = await import("../src/core/voice.js");
+  expect(spokenPortuguese("3 abates. Você tem 1747 de ouro. Média de 6,4 por minuto."))
+    .toBe("três abates. Você tem mil setecentos e quarenta e sete de ouro. Média de seis vírgula quatro por minuto.");
+  expect(spokenPortuguese("100 e 1001")).toBe("cem e mil e um");
+  const original = { espeak: { voice: "pt-br" }, phoneme_type: "espeak", phoneme_id_map: { r: [4], "ɾ": [7] } };
+  expect(JSON.parse(piperConfigForCli(JSON.stringify(original))!).phoneme_id_map.r).toEqual([7]);
+  expect(original.phoneme_id_map.r).toEqual([4]);
+});

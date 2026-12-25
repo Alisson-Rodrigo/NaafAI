@@ -52,13 +52,13 @@ const CATEGORY_DEFINITIONS: MessageCategoryDefinition[] = [
   { id: "itemFechado", label: "Itens", desc: "Informa item importante concluído." },
   { id: "inimigoItem", label: "Itens inimigos", desc: "Inimigo comprou item perigoso ou de counter." },
   { id: "powerspike", label: "Powerspike", desc: "Pico de poder detectado." },
-  { id: "mapa", label: "Minimapa", desc: "Lembretes para checar o minimapa." },
+  { id: "mapa", label: "Mapa e ritmo", desc: "Visão e evolução do placar de tropas no último minuto." },
   { id: "inimigoFed", label: "Inimigo fed", desc: "Inimigo alimentado e perigoso." },
   { id: "inimigoBuild", label: "Build inimiga", desc: "Inimigo acelerou a build." },
   { id: "ouroParado", label: "Ouro parado", desc: "Ouro acumulado sem gastar." },
   { id: "levelUp", label: "Level up", desc: "Nível 6, 11 ou 16 atingido." },
   { id: "inibidor", label: "Inibidor", desc: "Inibidor destruído." },
-  { id: "generico", label: "Genérico", desc: "Outras mensagens de contexto do coach." },
+  { id: "generico", label: "Placar e partida", desc: "Abates, assistências, retorno à partida e resultado final." },
 ];
 
 const CATEGORY_MAP = Object.fromEntries(

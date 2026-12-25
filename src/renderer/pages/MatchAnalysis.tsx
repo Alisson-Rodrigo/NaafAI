@@ -665,10 +665,18 @@ export default function MatchAnalysis() {
   const [data, setData] = useState<MatchData | null | undefined>(undefined);
 
   useEffect(() => {
-    window.ferroAPI.getLastMatch().then((matchData) => setData(normalizeMatchData(matchData)));
-  }, []);
+    if (engineStatus === "coaching" || engineStatus === "paused") {
+      setData(undefined);
+      return;
+    }
+    let current = true;
+    window.ferroAPI.getLastMatch().then(matchData => {
+      if (current) setData(normalizeMatchData(matchData));
+    }).catch(() => { if (current) setData(null); });
+    return () => { current = false; };
+  }, [engineStatus]);
 
-  if (engineStatus === "coaching") {
+  if (engineStatus === "coaching" || engineStatus === "paused") {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center">
         <div className="card-glass max-w-md p-8">

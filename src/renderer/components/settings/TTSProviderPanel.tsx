@@ -66,8 +66,7 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
     setTesting(true);
     setTestResult(null);
     try {
-      // Escrito errado, fonética correta.
-      const result = (await window.ferroAPI.testTTS(active, "Olá, sou FERRO EIAI, seu assistente de Ligue of Lehgends.")) as { ok: boolean; error?: string };
+      const result = (await window.ferroAPI.testTTS(active, "Boa! Você já tem três abates. O dragão nasce em trinta segundos.")) as { ok: boolean; error?: string };
       setTestResult({
         ok: result.ok,
         message: result.ok ? "Voz tocada!" : friendlyTtsError(active, result.error),

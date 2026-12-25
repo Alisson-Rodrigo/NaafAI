@@ -1,3 +1,4 @@
+import { platforms, regionNames } from "../../shared/match";
 import { useEffect, useState } from "react";
 import type { FerroConfig } from "../../shared/types";
 import APIKeyInput from "../components/settings/APIKeyInput";
@@ -35,7 +36,7 @@ export default function Settings() {
           Configurações
         </h2>
         <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-          Configure provedores de IA e voz
+          Configure sua partida, a Riot API e os provedores de IA e voz.
         </p>
       </div>
 
@@ -47,6 +48,15 @@ export default function Settings() {
         {config.credentialsLocked && <p role="alert" className="text-sm text-amber-300">
           Há chaves bloqueadas. Verifique o perfil do Windows antes de substituir qualquer chave antiga.
         </p>}
+        <label className="block text-sm">
+          Servidor do histórico da Riot
+          <select className="select-field mt-2" value={config.riot?.platform ?? "br1"}
+            onChange={event => void updateConfig("riot.platform", event.target.value)}>
+            {Object.entries(platforms).map(([id, region]) =>
+              <option key={id} value={id}>{id.toUpperCase()} · {regionNames[region]}</option>)}
+          </select>
+        </label>
+        <p className="text-sm text-slate-400">A chave é opcional. O painel ao vivo usa apenas os dados locais do jogo.</p>
         <APIKeyInput label="Chave da Riot" configured={!!config.riot?.hasApiKey}
           onChange={value => updateConfig("riot.apiKey", value)} />
       </section>

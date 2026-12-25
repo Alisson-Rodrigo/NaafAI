@@ -2,17 +2,17 @@
 
 **Objetivo** — Criar um coach pessoal de League of Legends para Windows, em português, aproveitando o F.E.R.R.O. O primeiro resultado útil será abrir uma partida de teste, acompanhar os próprios números e revisar o desempenho no fim, sem serviço pago obrigatório.
 
-**Situação em 24/12/2026** — A base e a fase 01 passaram nas verificações automáticas do Windows no repositório principal. A fase 1.5 introduz a identidade e o perfil próprios do NaafAI. A validação dos serviços reais e da proteção nativa do Windows continua pendente.
+**Situação atual** — A fase 2 passou nas verificações automáticas e na simulação da interface no Windows. A validação dos serviços reais e da proteção nativa do Windows continua pendente.
 
 ## 1. O que já temos
 
-A pasta com `package.json` é a raiz do aplicativo. O [guia de abertura](COMECE-AQUI.md) descreve como continuar pelo Codex. Os cinco módulos já estão presentes em `src/core/extra/` e ainda precisam de integração com as telas.
+A pasta com `package.json` é a raiz do aplicativo. O [guia de abertura](COMECE-AQUI.md) descreve como continuar pelo Codex. Os cinco módulos já estão presentes em `src/core/extra/` e dois deles já alimentam o histórico pós-jogo.
 
 | Parte | O que existe | O que falta |
 | --- | --- | --- |
 | F.E.R.R.O v1.0.2 | Início, Última Partida, Mensagens, Configurações, registro de sessões, voz e integração opcional com IA | Validar serviços reais em ambiente de teste |
-| `riot-api.ts` | Consulta Riot ID, partida, ranque, maestria e histórico. Há fila de requisições e nova tentativa para erro 429 | Ligar à interface, tratar falhas e separar dados próprios dos dados de terceiros |
-| `scouting.ts` | Filtra aliados e participantes sem identificador na partida ativa | Adaptar a entrada para partidas encerradas. Um identificador preenchido, sozinho, não prova que o jogador esteja visível |
+| `riot-api.ts` | Resolve a conta, consulta o histórico e respeita a espera indicada no erro 429 | Validar as respostas reais |
+| `scouting.ts` | Resumo de partidas concluídas por ID | Conferir a disponibilidade de dados no pós-jogo real |
 | `lcu.ts` | Lê o arquivo de conexão do cliente do LoL e realiza pedidos locais | Conferir a conexão com o cliente aberto no Windows |
 | `draft.ts` | Ordena opções de escolha e banimento | Fornecer o histórico do jogador e excluir campeões indisponíveis das duas listas |
 | `goals.ts` | Avalia mortes, tropas por minuto e sequência de derrotas | Conectar a resultados válidos e permitir ajustes por função |
@@ -71,12 +71,18 @@ O Vite emitiu avisos sobre importações estáticas e dinâmicas na base origina
 
 ### Fase 2 · Partida atual
 
-- [ ] Reaproveitar `src/main/services/engine.ts` e a Live Client Data API para alimentar a tela. Evitar uma segunda rotina de consulta ao jogo. Usar a Riot API para resolver o Riot ID do próprio jogador e consultar seu histórico, com BR1 e Américas como padrões configuráveis.
-- [ ] Reaproveitar os canais tipados em `src/shared/`, os serviços no processo principal e a ponte existente no preload. Registrar a tela em `src/renderer/App.tsx` e `src/renderer/components/layout/TabBar.tsx`.
-- [ ] Prever os estados aguardando, em partida, conexão interrompida e encerrada. Tratar chave ausente ou inválida, resposta 404, limite 429 e reconexão. Uma falha breve não deve criar duas partidas.
-- [ ] **Ajuste proposto ao kit.** Reservar a análise de adversários para o pós-jogo, somente com informações permitidas e participantes visíveis. A função atual depende de `activeGame()`. Para a revisão, usar o resultado de uma partida concluída por ID. Não consultar ocultos, inferir habilidade por elo calculado ou tratar ausência de maestria como certeza de inexperiência.
+- [x] `src/core/game.ts` e `src/main/services/engine.ts` usam uma única leitura do jogo. A aba mostra campeão, nível, tempo, KDA, tropas, CS/min e ouro sem exigir chave.
+- [x] `src/shared/match.ts`, a ponte em `src/preload/index.ts` e os canais em `src/main/ipc/handlers.ts` conectam o painel e o histórico. A tela fica em `src/renderer/pages/CurrentMatch.tsx` e o servidor em `Settings.tsx`.
+- [x] Durante duas leituras sem dados, a interface indica reconexão e conserva a última leitura. A terceira encerra a sessão. O evento `GameEnd` encerra imediatamente. Uma interrupção maior pode dividir a partida. O gravador e o analisador em `src/core/` preservam a primeira leitura e o índice do próprio jogador.
+- [x] A consulta manual em `src/main/services/riot-history.ts` resolve o Riot ID local após o jogo e busca até três resultados por ID. O servidor padrão é BR1, com região Américas. A revisão em `src/core/extra/scouting.ts` mostra só campeão e KDA dos adversários com identificação visível no resultado oficial, sem consultar perfis ou estimar elo. O serviço trata chave ausente, 401, 403, 404, limite 429 e falha de rede.
 
-**Aceite** — Demonstrar a partida simulada de 20 minutos, queda e retorno de conexão e encerramento. O painel local deve continuar útil sem chave da Riot. Nenhuma consulta a adversários durante a seleção ou a partida.
+**Validação no Windows** — Node.js 24.24.0, `npm run typecheck`, `npm test` e `npm run build` aprovados. Em 24 arquivos, 214 testes passaram e um específico do Linux foi ignorado. Os testes em `tests/current-match.test.ts`, `tests/riot-history.test.ts`, `tests/extra.test.ts` e `tests/credentials.test.ts` usam dados fictícios.
+
+**Demonstração** — A simulação de 140 tropas em 20 minutos indicou 7,0 CS/min. Após duas falhas e o retorno, o motor gravou a partida em uma só sessão. A interface compilada foi conferida em 1084 × 711 e 884 × 561 com a ponte simulada. Ao encerrar, os números saíram do painel e o botão abriu Última Partida. O pacote local para Windows foi gerado sem assinatura. A coleta local funcionou em treino. Ainda falta confirmar a voz em outra partida ao vivo e verificar a Riot API real. Nenhuma credencial real foi usada.
+
+**Correção de voz** — O motor informa se os avisos estão ativados, registra o resultado da saudação e reconhece os avisos de nível 6 e de ouro acumulado. O módulo `src/core/voice.ts` prepara uma configuração temporária compatível com o Piper do Windows e aguarda a reprodução. O teste local de reprodução com Jeff passou ao reprocessar as leituras do treino, sem acessar serviços externos. A voz original foi preservada.
+
+O ajuste de pronúncia do Piper usa números por extenso e ritmo mais pausado com Faber e Jeff. O motor mantém a leitura durante a fala. Os intervalos de repetição começam após o primeiro aviso de cada categoria. A seleção em `src/core/live-alerts.ts` e `src/main/services/engine.ts` combina eventos simultâneos e evita repetir contagens antigas. No teste local com 58 leituras de treino, o Faber gerou 11 falas frente às 3 originais. A reprodução em uma nova partida ao vivo ainda precisa ser conferida.
 
 ### Fase 3 · Seleção
 
@@ -123,7 +129,7 @@ Ao encerrar cada fase, registrar o que mudou, os arquivos afetados, os resultado
 
 - [F.E.R.R.O v1.0.2](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/readme.md) · [Scripts e empacotamento](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/package.json) · [Versões das dependências](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/package-lock.json)
 - [Canais de configuração e histórico](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/src/main/ipc/handlers.ts) · [Leitura da partida](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/src/core/game.ts) · [Análise de sessões](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/src/core/match-analyzer.ts)
-- [Riot Games | Política de integridade, casos de uso, cliente local e certificado](https://developer.riotgames.com/docs/lol) · [Portal do desenvolvedor](https://developer.riotgames.com/docs/portal)
+- [Riot Games | Política de integridade, casos de uso, cliente local e certificado](https://developer.riotgames.com/docs/lol) · [Match-V5](https://developer.riotgames.com/apis#match-v5) · [Portal do desenvolvedor](https://developer.riotgames.com/docs/portal)
 - [Electron | safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage) · [Segurança e IPC](https://www.electronjs.org/docs/latest/tutorial/security) · [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/)
 
 A proposta de restringir o painel ao vivo aos dados do jogador é uma escolha conservadora para a primeira versão. A Riot não aprova ferramentas que mostrem informações antes desconhecidas daquela sessão ou ditem decisões. Ela também pede que o uso das rotas locais seja informado pelo portal. Antes de habilitar integrações reais, verificar o registro do produto, a chave de uso pessoal, as regras vigentes e a compatibilidade com a versão instalada.

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import https from "node:https";
 
 import say from "say";
@@ -63,7 +63,7 @@ function runProcess(command: string, args: string[], inputText = ""): Promise<vo
     const cwd = path.dirname(command);
     const spawnOpts: { stdio: ["pipe", "ignore", "pipe"]; cwd?: string } = { stdio: ["pipe", "ignore", "pipe"] };
     if (cwd && cwd !== ".") spawnOpts.cwd = cwd;
-    const child = spawn(command, args, spawnOpts);
+    const child = spawn(command, args, { ...spawnOpts, windowsHide: true, timeout: 30000 });
 
     let stderr = "";
     child.stderr.on("data", (chunk) => {
@@ -80,73 +80,108 @@ function runProcess(command: string, args: string[], inputText = ""): Promise<vo
       reject(new Error(stderr || `${command} saiu com codigo ${code}`));
     });
 
-    child.stdin.write(inputText);
-    child.stdin.end();
+    child.stdin.on("error", reject);
+    child.stdin.end(inputText, "utf8");
   });
 }
 
 let playbackPromise = Promise.resolve();
 
-function playWavFileAsync(filePath: string): void {
-  const escapedPath = filePath.replace(/'/g, "''");
+function playWavFile(filePath: string): Promise<number> {
+  const playback = playbackPromise.then(async () => {
+    const start = performance.now();
+    try {
+      await runProcess("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-Command",
+        "$ErrorActionPreference='Stop'; [Console]::InputEncoding = [Text.Encoding]::UTF8; $wav = New-Object System.Media.SoundPlayer; " +
+        "$wav.SoundLocation = [Console]::In.ReadToEnd(); $wav.Load(); $wav.PlaySync()"
+      ], filePath);
+      return Math.round(performance.now() - start);
+    } finally {
+      await unlink(filePath).catch(() => {});
+    }
+  });
+  // Propagate failure to this caller without breaking later playback.
+  playbackPromise = playback.then(() => {}, () => {});
+  return playback;
+}
 
-  playbackPromise = playbackPromise.then(() => new Promise<void>((resolve) => {
-    const child = spawn("powershell", [
-      "-NoProfile",
-      "-Command",
-      `(New-Object System.Media.SoundPlayer '${escapedPath}').PlaySync()`
-    ], { stdio: "ignore" });
+const smallNumbers = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove",
+  "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
+const tens = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+const hundreds = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
 
-    child.on("close", () => {
-      unlink(filePath).catch(() => {});
-      resolve();
-    });
-    child.on("error", () => {
-      unlink(filePath).catch(() => {});
-      resolve();
-    });
-  }));
+function cardinal(n: number): string {
+  if (n < 20) return smallNumbers[n];
+  if (n === 100) return "cem";
+  const unit = n < 100 ? 10 : n < 1000 ? 100 : 1000;
+  const count = Math.floor(n / unit);
+  const prefix = unit === 10 ? tens[count] : unit === 100 ? hundreds[count] : count === 1 ? "mil" : cardinal(count) + " mil";
+  const rest = n % unit;
+  const join = unit === 1000 && rest > 100 && rest % 100 !== 0 ? " " : " e ";
+  return rest ? prefix + join + cardinal(rest) : prefix;
+}
+
+// Keep digits on screen. The bundled phonemizer can spell them out one by one.
+export function spokenPortuguese(text: string): string {
+  return text.replace(/\b(\d{1,5})(?:,(\d))?\b/g, (_, whole, decimal) =>
+    cardinal(Number(whole)) + (decimal ? " vírgula " + cardinal(Number(decimal)) : ""));
+}
+
+// The bundled Windows CLI reads one Unicode code point per phoneme.
+// Newer maps also list diphthongs. Keep the original files and individual phoneme IDs.
+export function piperConfigForCli(json: string): string | undefined {
+  const config = JSON.parse(json);
+  const map = config.phoneme_id_map;
+  if (!map || config.phoneme_type !== "espeak") return;
+  const unsupported = Object.keys(map).filter(key => [...key].length > 1);
+  // Prefer the tapped R for consonant clusters such as "três" and "dragão".
+  const useTap = config.espeak?.voice === "pt-br" && Array.isArray(map.r) && Array.isArray(map["ɾ"]);
+  if (!unsupported.length && !useTap) return;
+  if (useTap) map.r = map["ɾ"];
+  for (const key of unsupported) delete map[key];
+  return JSON.stringify(config);
 }
 
 async function speakWithPiper(text: string): Promise<SpeakResult> {
-  if (!settings.piperModelPath) {
-    throw new Error("PIPER_MODEL_PATH nao configurado.");
+  const { piperModelPath, piperSpeaker, piperExecutable, ttsVolume } = settings;
+  if (!piperModelPath) throw new Error("Modelo do Piper não configurado.");
+  const config = piperConfigForCli(await readFile(piperModelPath + ".json", "utf8"));
+  const dir = await mkdtemp(path.join(tmpdir(), "naafai-voice-"));
+  const tempFile = path.join(dir, "voice.wav");
+  try {
+    const args = ["--model", piperModelPath, "--output_file", tempFile];
+    if (/pt_BR-(faber|jeff)-medium\.onnx$/i.test(piperModelPath)) {
+      args.push("--length_scale", "1.06", "--noise_scale", "0.55", "--noise_w", "0.38");
+    }
+    if (config) {
+      const configFile = path.join(dir, "voice.json");
+      await writeFile(configFile, config, "utf8");
+      args.push("--config", configFile);
+    }
+    if (piperSpeaker >= 0) args.push("--speaker", String(piperSpeaker));
+    const start = performance.now();
+    await runProcess(piperExecutable, args, spokenPortuguese(text));
+    const generateMs = Math.round(performance.now() - start);
+    if (ttsVolume < 0.99) {
+      await writeFile(tempFile, scaleWavVolume(await readFile(tempFile), ttsVolume));
+    }
+    const playMs = await playWavFile(tempFile);
+    return { generateMs, playMs, provider: "piper" };
+  } finally {
+    await rm(dir, { force: true, recursive: true }).catch(() => {});
   }
-
-  const tempFile = path.join(tmpdir(), `lol-coach-${Date.now()}.wav`);
-  const args = [
-    "--model",
-    settings.piperModelPath,
-    "--output_file",
-    tempFile
-  ];
-
-  if (settings.piperSpeaker >= 0) {
-    args.push("--speaker", String(settings.piperSpeaker));
-  }
-
-  const generateStart = performance.now();
-  await runProcess(settings.piperExecutable, args, text);
-  const generateMs = Math.round(performance.now() - generateStart);
-
-  if (settings.ttsVolume < 0.99) {
-    const wavData = await readFile(tempFile);
-    const scaled = scaleWavVolume(wavData, settings.ttsVolume);
-    await writeFile(tempFile, scaled);
-  }
-
-  playWavFileAsync(tempFile);
-
-  return { generateMs, playMs: 0, provider: "piper" };
 }
 
-function speakWithSay(text: string): SpeakResult {
-  say.speak(text, settings.ttsVoice, 1.0, (error: string | null) => {
-    if (error) {
-      console.error("[TTS say] erro:", error);
-    }
+async function speakWithSay(text: string): Promise<SpeakResult> {
+  const start = performance.now();
+  await new Promise<void>((resolve, reject) => {
+    say.speak(text, settings.ttsVoice, 1.0, error => {
+      if (error) reject(new Error("Falha na voz do sistema."));
+      else resolve();
+    });
   });
-  return { generateMs: 0, playMs: 0, provider: "say" };
+  return { generateMs: 0, playMs: Math.round(performance.now() - start), provider: "say" };
 }
 
 function pcmToWavBuffer(pcmBuffer: Buffer, sampleRate = 16000, channels = 1, bitsPerSample = 16): Buffer {
@@ -232,8 +267,8 @@ async function speakWithElevenLabs(text: string): Promise<SpeakResult> {
   await writeFile(tempFile, finalWav);
   const generateMs = Math.round(performance.now() - generateStart);
 
-  playWavFileAsync(tempFile);
-  return { generateMs, playMs: 0, provider: "elevenlabs" };
+  const playMs = await playWavFile(tempFile);
+  return { generateMs, playMs, provider: "elevenlabs" };
 }
 
 export function scaleWavVolume(wavBuffer: Buffer, volume: number): Buffer {

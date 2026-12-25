@@ -1,32 +1,45 @@
-import type { RiotApi } from "./riot-api";
+import type { MatchResult } from "../../shared/match";
 
-const TIERS = ["IRON","BRONZE","SILVER","GOLD","PLATINUM","EMERALD","DIAMOND","MASTER","GRANDMASTER","CHALLENGER"];
-
-export interface Scout { championId: number; tier: string | null; offMain: boolean }
-
-/** Analisa o time inimigo depois que a partida começa. Ocultos são ignorados. */
-export async function scoutEnemies(api: RiotApi, myPuuid: string) {
-  const game = await api.activeGame(myPuuid);
-  const me = game.participants.find((p) => p.puuid === myPuuid);
-  if (!me) throw new Error("Jogador não encontrado na partida");
-
-  const enemies: Scout[] = [];
-  for (const p of game.participants) {
-    if (p.teamId === me.teamId || !p.puuid) continue;
-    const ranks = await api.ranks(p.puuid);
-    const mains = await api.topMastery(p.puuid);
-    const solo = ranks.find((r) => r.queueType === "RANKED_SOLO_5x5");
-    enemies.push({
-      championId: p.championId,
-      tier: solo?.tier ?? null,
-      offMain: !mains.some((m) => m.championId === p.championId),
-    });
-  }
-  return { enemies, averageTier: averageTier(enemies.map((e) => e.tier)) };
+interface Participant {
+  puuid: string;
+  riotIdGameName?: string;
+  riotIdTagline?: string;
+  championName: string;
+  teamId: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  win: boolean;
 }
 
-export function averageTier(tiers: (string | null)[]): string | null {
-  const idx = tiers.map((t) => TIERS.indexOf(t ?? "")).filter((i) => i >= 0);
-  if (!idx.length) return null;
-  return TIERS[Math.round(idx.reduce((a, b) => a + b, 0) / idx.length)];
+function isPlayer(value: unknown): value is Participant {
+  const p = value as Partial<Participant> | null;
+  return !!p && typeof p.puuid === "string" && !!p.puuid.trim() && p.puuid !== "BOT" &&
+    typeof p.championName === "string" && !!p.championName && typeof p.win === "boolean" &&
+    Number.isInteger(p.teamId) && [p.kills, p.deaths, p.assists].every(n => Number.isInteger(n) && Number(n) >= 0);
+}
+
+// Only read the official finished match. No profile queries or player identifiers in the result.
+export function summarizeFinishedMatch(raw: unknown, myPuuid: string, id: string): MatchResult | null {
+  const game = raw as {
+    metadata?: { matchId?: string };
+    info?: { gameEndTimestamp: number; gameDuration: number; participants: unknown[] };
+  } | null;
+  const info = game?.info;
+  if (game?.metadata?.matchId !== id || !info || !Number.isFinite(info.gameEndTimestamp) ||
+    info.gameEndTimestamp <= 0 || !Number.isFinite(info.gameDuration) || info.gameDuration <= 0 ||
+    !Array.isArray(info.participants)) return null;
+
+  const players = info.participants.filter(isPlayer);
+  const me = players.find(p => p.puuid === myPuuid);
+  if (!me) return null;
+  const counters = (p: Participant) => ({ champion: p.championName, kda: `${p.kills}/${p.deaths}/${p.assists}` });
+  return {
+    ...counters(me), won: me.win, duration: info.gameDuration, playedAt: info.gameEndTimestamp,
+    opponents: players.filter(p =>
+      p.teamId !== me.teamId && p.puuid !== myPuuid &&
+      typeof p.riotIdGameName === "string" && p.riotIdGameName.trim() &&
+      typeof p.riotIdTagline === "string" && p.riotIdTagline.trim()
+    ).map(counters),
+  };
 }

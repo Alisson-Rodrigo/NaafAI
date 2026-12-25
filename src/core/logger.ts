@@ -28,7 +28,7 @@ export async function createLogger(mode = "game"): Promise<CoreLogger> {
   await mkdir(systemDir, { recursive: true });
   await mkdir(gameDir, { recursive: true });
 
-  const sessionId = timestampForFile();
+  let sessionId = timestampForFile();
   let filePath = path.resolve(systemDir, `session-${sessionId}.jsonl`);
   let gameFilePath = path.resolve(gameDir, `session-${sessionId}.jsonl`);
 
@@ -50,10 +50,9 @@ export async function createLogger(mode = "game"): Promise<CoreLogger> {
     log = makeAppender(filePath, newSessionId);
     logGame = makeAppender(gameFilePath, newSessionId);
 
-    await log("session_start", {
-      pid: process.pid,
-      previousSessionId: sessionId
-    });
+    const previousSessionId = sessionId;
+    sessionId = newSessionId;
+    await log("session_start", { pid: process.pid, previousSessionId });
 
     return { sessionId: newSessionId, filePath, gameFilePath };
   }

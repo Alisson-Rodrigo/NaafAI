@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { suggestBans, suggestPicks } from "../src/core/extra/draft";
 import { isTilting } from "../src/core/extra/goals";
 import { parseLockfile } from "../src/core/extra/lcu";
-import { RiotApi } from "../src/core/extra/riot-api";
-import { averageTier, scoutEnemies } from "../src/core/extra/scouting";
+import { summarizeFinishedMatch } from "../src/core/extra/scouting";
 
 describe("extras", () => {
   it("draft e metas", () => {
@@ -12,18 +11,21 @@ describe("extras", () => {
     expect(suggestBans(pool)[0].championId).toBe(2);
     expect(isTilting(Array(3).fill({ win: false }))).toBe(true);
   });
-  it("lockfile e elo médio", () => {
+  it("lockfile", () => {
     expect(parseLockfile("LeagueClient:1:5000:abc:https")).toEqual({ port: 5000, password: "abc" });
-    expect(averageTier(["GOLD", "EMERALD", null])).toBe("PLATINUM");
   });
-  it("scouting ignora jogadores ocultos", async () => {
-    const http = (async (url: string) => {
-      const body = url.includes("spectator")
-        ? { participants: [{ puuid: "me", teamId: 100, championId: 1 }, { puuid: null, teamId: 200, championId: 2 }, { puuid: "e", teamId: 200, championId: 3 }] }
-        : url.includes("league") ? [{ queueType: "RANKED_SOLO_5x5", tier: "GOLD", rank: "I" }] : [{ championId: 9 }];
-      return new Response(JSON.stringify(body));
-    }) as typeof fetch;
-    const r = await scoutEnemies(new RiotApi("k", "br1", "americas", http, 0), "me");
-    expect(r.enemies).toEqual([{ championId: 3, tier: "GOLD", offMain: true }]);
+  it("revisão pós-jogo exclui jogadores ocultos e não atribui elo", () => {
+    const player = { championName: "Ahri", teamId: 100, puuid: "me", kills: 3, deaths: 1, assists: 4, win: true };
+    const match = { metadata: { matchId: "BR1_1" }, info: {
+      gameEndTimestamp: 1700000000000, gameDuration: 1200,
+      participants: [player, { ...player, teamId: 200, puuid: null },
+        { ...player, teamId: 200, puuid: "hidden" },
+        { ...player, teamId: 200, puuid: "other", riotIdGameName: "Visible", riotIdTagline: "BR1", championName: "Lux", win: false }],
+    }};
+    expect(summarizeFinishedMatch(match, "me", "BR1_1")?.opponents).toEqual([{ champion: "Lux", kda: "3/1/4" }]);
+    expect(summarizeFinishedMatch(match, "missing", "BR1_1")).toBeNull();
+    expect(summarizeFinishedMatch(match, "me", "BR1_2")).toBeNull();
+    match.info.gameEndTimestamp = 0;
+    expect(summarizeFinishedMatch(match, "me", "BR1_1")).toBeNull();
   });
 });

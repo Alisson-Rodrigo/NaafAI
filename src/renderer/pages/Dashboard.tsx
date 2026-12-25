@@ -5,6 +5,7 @@ import LogPanel from "../components/dashboard/LogPanel";
 const DEFAULT_STATE: EngineState = {
   status: "idle",
   gameDetected: false,
+  alertsEnabled: false,
   gameTime: 0,
   activeChampion: "",
   lastMessage: "",
@@ -29,9 +30,11 @@ export default function Dashboard() {
   }, []);
 
   const isActive = engine.status === "coaching" || engine.status === "waiting_for_game";
+  const voiceOff = !engine.alertsEnabled;
   const statusColor = isActive ? "var(--accent-green)" : engine.status === "error" ? "var(--accent-red)" : "var(--text-muted)";
   const statusText = engine.status === "coaching"
     ? "Em partida"
+    : engine.status === "paused" ? "Reconectando"
     : engine.status === "waiting_for_game"
       ? "Ativo"
       : engine.status === "error"
@@ -77,31 +80,32 @@ export default function Dashboard() {
           style={{ color: "var(--text-secondary)" }}
         >
           {engine.status === "coaching"
-            ? `Coaching ${engine.activeChampion || "ativo"} — ${Math.floor(engine.gameTime / 60)}:${String(Math.floor(engine.gameTime % 60)).padStart(2, "0")}`
+            ? `${engine.activeChampion || "Em partida"} — ${Math.floor(engine.gameTime / 60)}:${String(Math.floor(engine.gameTime % 60)).padStart(2, "0")}`
             : engine.status === "error"
               ? engine.errorMessage || "Erro desconhecido"
-              : "Os avisos por voz podem ser ativados em Configurações."}
+              : voiceOff ? "Para ouvir os avisos, ative Avisos táticos em Configurações."
+              : engine.status === "paused" ? "Aguardando reconexão com o jogo."
+              : "Os avisos por voz estão ativados para a partida."}
         </p>
       </div>
 
       {/* Status cards */}
       <div className="animate-in animate-in-delay-2 relative z-10 mt-12 grid w-full max-w-lg grid-cols-3 gap-3">
         <StatusMini
-          label="LLM"
-          value={engine.llmStatus === "disabled" ? "Heurístico" : engine.llmStatus === "error" ? "Erro" : "Conectada"}
-          active={engine.llmStatus === "idle" || engine.llmStatus === "calling"}
-          error={engine.llmStatus === "error"}
+          label="IA externa"
+          value={engine.llmStatus === "disabled" ? "Desligada" : "Uso manual"}
           disabled={engine.llmStatus === "disabled"}
         />
         <StatusMini
-          label="Voz"
-          value={engine.ttsStatus === "speaking" ? "Falando..." : engine.ttsStatus === "error" ? "Erro" : "Pronta"}
-          active={engine.ttsStatus !== "error"}
-          error={engine.ttsStatus === "error"}
+          label="Avisos por voz"
+          value={voiceOff ? "Desligados" : engine.ttsStatus === "speaking" ? "Falando…" : engine.ttsStatus === "error" ? "Erro de voz" : "Ativados"}
+          active={!voiceOff && engine.ttsStatus !== "error"}
+          error={!voiceOff && engine.ttsStatus === "error"}
+          disabled={voiceOff}
         />
         <StatusMini
           label="Partida"
-          value={engine.gameDetected ? "Em jogo" : "Aguardando"}
+          value={engine.status === "paused" ? "Reconectando" : engine.gameDetected ? "Em jogo" : "Aguardando"}
           active={engine.gameDetected}
         />
       </div>

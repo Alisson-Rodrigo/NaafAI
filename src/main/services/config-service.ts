@@ -1,3 +1,4 @@
+import { platforms } from "../../shared/match";
 import path from "path";
 import { PROFILE_DIR } from "./profile";
 import { isSecret, migrateSecrets, readConfig, seal } from "./secrets";
@@ -6,7 +7,7 @@ import type { FerroConfig } from "../../shared/types";
 
 
 const DEFAULT_CONFIG: FerroConfig = {
-  riot: { apiKey: "" },
+  riot: { apiKey: "", platform: "br1" },
   llm: {
     activeProvider: "none",
     providers: {
@@ -147,6 +148,7 @@ export function validateSetting(key: string, value: unknown): void {
   if (["logging.logSnapshots", "logging.logLlmPayloads", "coach.tacticalAlerts"].includes(key) && typeof value === "boolean") return;
   if (key === "tts.volume" && typeof value === "number" && value >= 0 && value <= 1) return;
   if (typeof value !== "string" || value.length > 1024 || /[\r\n\0]/.test(value)) return reject();
+  if (key === "riot.platform" && Object.hasOwn(platforms, value)) return;
   if (key === "llm.activeProvider" && ["none","zai","gemini","openai"].includes(value)) return;
   if (key === "tts.activeProvider" && ["system","piper","elevenlabs"].includes(value)) return;
   if (key === "coach.messageMode" && ["serio","meme","puto"].includes(value)) return;

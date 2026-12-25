@@ -1,3 +1,5 @@
+import type { EngineState } from "../shared/types";
+import type { HistoryResult } from "../shared/match";
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC } from "../shared/channels";
 
@@ -19,7 +21,7 @@ const api = {
   // Engine
   startEngine: () => ipcRenderer.invoke(IPC.ENGINE_START),
   stopEngine: () => ipcRenderer.invoke(IPC.ENGINE_STOP),
-  getEngineStatus: () => ipcRenderer.invoke(IPC.ENGINE_STATUS),
+  getEngineStatus: (): Promise<EngineState> => ipcRenderer.invoke(IPC.ENGINE_STATUS),
   onEngineEvent: (cb: (data: unknown) => void) => sub(IPC.ENGINE_EVENT, cb),
 
   // Logs
@@ -31,6 +33,7 @@ const api = {
   // Match
   listSessions: () => ipcRenderer.invoke(IPC.MATCH_LIST),
   getSession: (sessionId: string) => ipcRenderer.invoke(IPC.MATCH_GET, sessionId),
+  getRiotHistory: (): Promise<HistoryResult> => ipcRenderer.invoke(IPC.RIOT_HISTORY),
   getLastMatch: () => ipcRenderer.invoke(IPC.MATCH_LAST),
 
   // Voice listing

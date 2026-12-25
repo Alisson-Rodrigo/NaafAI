@@ -4,7 +4,8 @@ import { IPC } from "../../shared/channels";
 import type { EngineState, EngineStatus, EngineEvent, LogEntry } from "../../shared/types";
 import { populateEnvFromConfig } from "../lib/settings-bridge";
 import * as configService from "./config-service";
-import { CATEGORY_PRIORITIES, COOLDOWN_GROUPS } from "../../core/constants";
+import { describeLive, FarmPace, isObjectiveKill, isObjectiveTimer, liveCategory, personalEvents } from "../../core/live-alerts";
+import { COOLDOWN_GROUPS } from "../../core/constants";
 import type {
   AnalyzeSnapshotResult,
   CoachDecision,
@@ -47,6 +48,8 @@ export class Engine extends EventEmitter {
   public engineState: EngineState = {
     status: "idle",
     gameDetected: false,
+    alertsEnabled: false,
+    currentMatch: { phase: "waiting" },
     gameTime: 0,
     activeChampion: "",
     lastMessage: "",
@@ -82,6 +85,7 @@ export class Engine extends EventEmitter {
 
   private applyConfigToRuntime() {
     const cfg = configService.getAll();
+    this.engineState.alertsEnabled = cfg.coach.tacticalAlerts === true;
     const llmEnabled = cfg.llm.activeProvider !== "none";
     const llm = cfg.llm.activeProvider === "none" ? null : cfg.llm.providers[cfg.llm.activeProvider];
 
@@ -152,8 +156,8 @@ export class Engine extends EventEmitter {
   }
 
   private async loadCore() {
-    if (core) return;
     this.applyConfigToRuntime();
+    if (core) return;
 
     const [analyzerMod, coachMod, gameMod, voiceMod, loggerMod, stateMod, configMod, constantsMod] =
       await Promise.all([
@@ -196,6 +200,7 @@ export class Engine extends EventEmitter {
       const c = core;
       if (!c) throw new Error("Core failed to load");
 
+      this.clearMatch();
       this.state = new c.LoopState();
       this.logger = await c.createLogger();
 
@@ -231,86 +236,155 @@ export class Engine extends EventEmitter {
     }
   }
 
+  private pace = new FarmPace();
+  private wasDead = false;
+  private deferred = new Map<string, number>();
+  private misses = 0;
+  private sessionRecorded = false;
+  private localRiotId?: string;
+  private review?: { sessionId?: string; riotId?: string; abort: AbortController };
+
+  get finishedMatch() { return this.review; }
+
+  private clearMatch() {
+    this.deferred.clear();
+    this.wasDead = false;
+    this.pace = new FarmPace();
+    this.review?.abort.abort();
+    this.review = undefined;
+    this.localRiotId = undefined;
+    this.misses = 0;
+    this.sessionRecorded = false;
+    Object.assign(this.engineState, {
+      currentMatch: { phase: "waiting" }, gameDetected: false, gameTime: 0, activeChampion: "",
+      ttsStatus: "idle", lastMessage: "", lastMessageSource: "", lastLLMMs: 0, lastTTSMs: 0,
+    });
+  }
+
+  private async finishMatch(st: LoopStateShape, lg: CoreLogger) {
+    const { lastGameTime } = st;
+    const review = {
+      sessionId: this.sessionRecorded ? lg.sessionId : undefined,
+      riotId: this.localRiotId,
+      abort: new AbortController(),
+    };
+    st.reset();
+    st.hasLoggedWaitingState = true;
+    this.clearMatch();
+    this.review = review;
+    this.engineState.currentMatch = {
+      phase: "ended", recorded: !!review.sessionId, hasRiotId: !!review.riotId,
+    };
+    this.setStatus("waiting_for_game");
+    this.send({ type: "game_ended" });
+    await lg.log("game_ended", { lastGameTime });
+  }
+
   private async tick() {
     const { core: c, state: st, logger: lg } = this.requireRuntime();
+    // Delay the write until we know which session owns this first or reset frame.
+    const frames: Parameters<CoreLogger["logGame"]>[] = [];
+    const snapshot = await c.getSnapshot(c.settings.logSnapshots
+      ? async (...frame) => { frames.push(frame); } : undefined);
+    if (!this.running || this.state !== st) return;
 
-    const snapshot = await c.getSnapshot(c.settings.logSnapshots ? (type, payload) => lg.logGame(type, payload) : undefined);
-
-    // No game running
     if (!snapshot) {
-      if (!st.hasLoggedWaitingState) {
-        if (st.lastGameTime !== null) {
-          await lg.log("game_ended", { lastGameTime: st.lastGameTime });
-          st.reset();
-          this.engineState.gameDetected = false;
-          this.engineState.gameTime = 0;
-          this.engineState.activeChampion = "";
-          this.send({ type: "game_ended" });
+      const match = this.engineState.currentMatch;
+      if (match && (match.phase === "live" || match.phase === "interrupted")) {
+        if (++this.misses >= 3) {
+          await this.finishMatch(st, lg);
+        } else {
+          this.engineState.currentMatch = { phase: "interrupted", stats: match.stats };
+          this.setStatus("paused");
         }
-        await lg.log("waiting_for_game");
+      } else if (!st.hasLoggedWaitingState) {
         st.hasLoggedWaitingState = true;
+        await lg.log("waiting_for_game");
         this.log({ type: "waiting_for_game" });
       }
-      this.setStatus("waiting_for_game");
       return;
     }
 
-    // Game detected for first time
-    if (st.hasLoggedWaitingState) {
+    const gameTime = snapshot.gameTime;
+    const ended = snapshot.events?.some(event => event.EventName === "GameEnd");
+    // The endpoint can keep returning the final frame until the game client exits.
+    if (ended && this.review) return;
+    const reset = st.detectGameReset(gameTime);
+    const first = st.lastGameTime === null || reset;
+    if (first) {
+      this.clearMatch();
+      if (reset) st.reset();
       await lg.newSession();
-      await lg.log("game_detected", {
-        gameTime: snapshot.gameTime,
-        activePlayer: snapshot.activePlayerName,
-        champion: snapshot.activePlayerChampion,
-      });
       st.hasLoggedWaitingState = false;
-      this.send({ type: "game_detected", champion: snapshot.activePlayerChampion, gameTime: snapshot.gameTime });
-      this.log({ type: "game_detected", gameTime: snapshot.gameTime, message: `Partida detectada: ${snapshot.activePlayerChampion}` });
-      console.log("[Engine] Game detected:", snapshot.activePlayerChampion);
+      await lg.log("game_detected", { gameTime, champion: snapshot.activePlayerChampion });
+      this.log({ type: "game_detected", gameTime, message: `Partida detectada: ${snapshot.activePlayerChampion}` });
     }
 
-    const gameTime = snapshot.gameTime;
+    this.misses = 0;
+    st.lastGameTime = gameTime;
+    this.localRiotId ??= snapshot.activeRiotId;
+    for (const frame of frames) {
+      try {
+        await lg.logGame(...frame);
+        this.sessionRecorded = true;
+      } catch {
+        this.log({ type: "engine_error", message: "Falha ao salvar o registro local." });
+      }
+    }
+    if (!this.running || this.state !== st) return;
+    if (ended) {
+      const result = snapshot.events.find(e => e.EventName === "GameEnd")?.Result;
+      await this.finishMatch(st, lg);
+      if ((result === "Win" || result === "Lose") && this.state === st && configService.alertsEnabled() &&
+          configService.getConfigStore().get("messages").generico?.enabled !== false) {
+        this.announce(describeLive(result === "Win" ? "vitória" : "derrota", snapshot), gameTime);
+      }
+      return;
+    }
+
+    const respawned = this.wasDead && !snapshot.activePlayerIsDead;
+    this.wasDead = snapshot.activePlayerIsDead;
+    const prior = this.engineState.currentMatch;
+    const previousKda = prior && "stats" in prior ? prior.stats.kda : undefined;
+    const cs = snapshot.activePlayerCs ?? 0;
+    snapshot.csOneMinuteAgo = this.pace.read(gameTime, cs);
+    this.engineState.currentMatch = {
+      phase: "live",
+      stats: {
+        champion: snapshot.activePlayerChampion, gameTime, kda: snapshot.activePlayerKda,
+        gold: Math.floor(snapshot.activePlayerGold), level: snapshot.activePlayerLevel,
+        cs, csPerMinute: gameTime > 0 ? cs * 60 / gameTime : 0,
+      },
+    };
     this.engineState.gameDetected = true;
     this.engineState.gameTime = gameTime;
     this.engineState.activeChampion = snapshot.activePlayerChampion;
     this.setStatus("coaching");
-
-    // Game reset
-    if (st.detectGameReset(gameTime)) {
-      st.reset();
-      await lg.newSession();
-      await lg.log("game_reset", { newGameTime: gameTime });
-      console.log("[Engine] Game reset detected");
-    }
-    st.lastGameTime = gameTime;
+    if (first) this.send({ type: "game_detected", champion: snapshot.activePlayerChampion, gameTime });
 
     // Capture sessions independently of voice. Recheck the switch after asynchronous work.
-    const allowed = () => this.running && configService.alertsEnabled();
+    const allowed = () => this.running && this.state === st && configService.alertsEnabled();
     if (!allowed()) {
+      this.deferred.clear();
+      st.lastSeenEventCount = snapshot.events?.length ?? 0;
+      st.lastAnalyzedGameTime = gameTime;
+      st.lastActiveLevel = snapshot.activePlayerLevel;
       st.drainPendingTriggers();
       return;
     }
     const llmEnabled = configService.getConfigStore().get("llm").activeProvider !== "none";
     if (!st.openingGreetingDone && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
       st.openingGreetingDone = true;
-      try {
-        const greeting = c.pickModePhrase("inicioPartida");
-        const tts = await c.speak(greeting);
-        this.updateLastMessage(greeting, "heuristic", 0, tts.generateMs ?? 0);
-        this.log({ type: "coach_speak", gameTime, message: greeting });
-      } catch (err) {
-        console.error("[Engine] Opening greeting error:", (err as Error).message);
-      }
+      this.announce(c.pickModePhrase("inicioPartida"), gameTime);
+      st.markGlobalSpeak?.(gameTime);
     }
 
-    if (allowed() && !st.matchupDone && llmEnabled && gameTime >= OPENING_MATCHUP_TARGET_SECONDS && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
+    if (allowed() && !this.playback && !st.matchupDone && llmEnabled && gameTime >= OPENING_MATCHUP_TARGET_SECONDS && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
       st.matchupDone = true;
       try {
         const matchup = await c.getMatchupTip(snapshot, "live");
         if (matchup && allowed()) {
-          const tts = await c.speak(matchup.message);
-          this.updateLastMessage(matchup.message, "heuristic", matchup.llmMs, tts.generateMs ?? 0);
-          this.log({ type: "coach_speak", gameTime, message: matchup.message });
+          this.announce(matchup.message, gameTime, "heuristic", matchup.llmMs);
           await lg.log("matchup_tip", { gameTime, message: matchup.message, llmMs: matchup.llmMs, llmTokens: matchup.llmTokens });
           st.lastCoachingAt = gameTime;
           console.log(`[Engine] Matchup tip: "${matchup.message}" (${matchup.llmMs}ms)`);
@@ -323,12 +397,37 @@ export class Engine extends EventEmitter {
       }
     }
 
-    // Analyze
+    // Do not announce the whole event history when opening the app mid-match.
+    const events = snapshot.events ?? [];
+    if (st.lastAnalyzedGameTime === null) {
+      const recent = events.findIndex(e => Number(e.EventTime) >= gameTime - 10);
+      st.lastSeenEventCount = recent < 0 ? events.length : recent;
+    }
+    const incoming = events.slice(st.lastSeenEventCount);
     const { triggers: newTriggers, strategicContext } = await c.analyzeSnapshot(snapshot, st);
-    const pending = st.drainPendingTriggers();
-    const triggers = sortTriggersByUrgency([...new Set([...pending, ...newTriggers])]);
+    if (!allowed()) return;
+    const personal = personalEvents(snapshot, previousKda);
+    if (newTriggers.some(t => t.startsWith("você morreu"))) {
+      const index = personal.indexOf("morte pessoal");
+      if (index >= 0) personal.splice(index, 1);
+    }
+    if (respawned) personal.push("retorno pessoal");
+    const objectiveKills = incoming.map(e => e.EventName ?? "").filter(isObjectiveKill);
+    const fresh = sortTriggersByUrgency([...newTriggers, ...objectiveKills]);
+    const pending = [...this.deferred].filter(([, until]) => gameTime <= until).map(([trigger]) => trigger);
+    const triggers = [...new Set([...personal, ...fresh, ...pending])].filter(trigger => {
+      if (trigger === "ouro parado alto") return false;
+      if (trigger === "morte pessoal" && respawned) return false;
+      if (trigger === "retorno pessoal" && snapshot.activePlayerIsDead) return false;
+      if (personal.length && (trigger.startsWith("ace ") || trigger.startsWith("first blood "))) return false;
+      if (personal.includes("morte pessoal") && (trigger.startsWith("cuidado com ") || trigger.startsWith("você morreu"))) return false;
+      return true;
+    });
+    if (snapshot.activePlayerGold >= c.settings.stalledGoldThreshold) {
+      const reminder = triggers.indexOf("lembrete de mapa");
+      triggers.splice(reminder < 0 ? triggers.length : reminder, 0, "ouro parado alto");
+    }
     const dueForCoaching = gameTime - (st.lastCoachingAt || 0) >= c.settings.coachingIntervalSeconds;
-
     // Log snapshot to system log
     if (c.settings.logSnapshots) {
       await lg.log("snapshot", {
@@ -346,21 +445,50 @@ export class Engine extends EventEmitter {
       return;
     }
 
+    // Evaluate toggles and repetition limits before choosing a sentence. A muted
+    // or repeated trigger must never hide a different event in the same frame.
+    const messages = configService.getConfigStore().get("messages");
+    const categoryFor = (trigger: string) => liveCategory(trigger, c.detectCategory(trigger));
+    const candidates = triggers.filter(trigger => {
+      if (!describeLive(trigger, snapshot)) return false;
+      const category = categoryFor(trigger);
+      const option = messages[category];
+      if (option && !option.enabled) return false;
+      if (!st.canRepeatMessage(category, gameTime, option?.cooldownSeconds ?? c.getCategoryCooldown(category))) return false;
+      if (!st.canRepeatGroup(category, gameTime)) return false;
+      if (category === "mapa" && gameTime - st.lastSpeakGameTime < 15) return false;
+      return true;
+    });
+    const free = candidates.length && st.canSpeakGlobal(gameTime) && !this.playback;
+    const next = free ? candidates.shift() : undefined;
+    const timer = next && ["abate pessoal", "assistência pessoal"].includes(next)
+      ? candidates.find(isObjectiveTimer) : undefined;
+    // Keep at most two useful events. Deadlines are never extended on later polls.
+    const deferred = new Map<string, number>();
+    for (const trigger of candidates) {
+      const category = categoryFor(trigger);
+      if (category === "ouroParado" || category === "mapa" || category === "objetivo" ||
+          (next && categoryFor(next) === category)) continue;
+      deferred.set(trigger, this.deferred.get(trigger) ?? gameTime + 16);
+      if (deferred.size === 2) break;
+    }
+    this.deferred = deferred;
+    if (!next) {
+      if (triggers.length) await lg.log("coach_silence", { gameTime, reason: candidates.length ? "intervalo de voz" : "sem aviso habilitado" });
+      return;
+    }
+
     // Coach decision
     let decision: CoachDecision;
     try {
       if (!allowed()) return;
-      decision = await c.decideCoaching(snapshot, triggers, strategicContext, "live");
+      decision = await c.decideCoaching(snapshot, [next], strategicContext, "live");
       this.engineState.llmStatus = llmEnabled ? "idle" : "disabled";
     } catch (err) {
       this.engineState.llmStatus = llmEnabled ? "error" : "disabled";
       this.log({ type: "coach_error", gameTime, message: (err as Error).message });
       console.error("[Engine] Coach error:", (err as Error).message);
       return;
-    }
-
-    if (decision.priority && triggers.length > 1) {
-      st.queueTriggers(triggers.filter((t) => t !== decision.priority));
     }
 
     await lg.log("coach_decision", {
@@ -398,44 +526,14 @@ export class Engine extends EventEmitter {
     }
 
     if (decision.shouldSpeak && allowed()) {
-      const category = c.detectCategory(decision.priority);
-
-      // Check user toggle
-      const msgCfg = configService.getConfigStore().get("messages")[category];
-      if (msgCfg && !msgCfg.enabled) {
-        this.log({ type: "msg_skipped", gameTime, message: `Categoria "${category}" desabilitada` });
-        return;
+      const category = categoryFor(next);
+      if (timer) {
+        const [kills, , assists] = snapshot.activePlayerKda.split("/").map(Number);
+        const lead = next === "abate pessoal" ? (kills === 1 ? "Primeiro abate!" : "Você já tem " + kills + " abates!")
+          : assists === 1 ? "Primeira assistência!" : assists + " assistências!";
+        decision.message = lead + " " + describeLive(timer, snapshot);
+        st.markMessageSpoken("objetivo", gameTime);
       }
-
-      // Category cooldown
-      const cooldown = msgCfg?.cooldownSeconds ?? c.getCategoryCooldown(category);
-      if (!st.canRepeatMessage(category, gameTime, cooldown)) {
-        st.queueTriggers(triggers.filter((t) => c.detectCategory(t) !== category));
-        return;
-      }
-
-      // Group cooldown (e.g. inimigoPerigo group)
-      if (!st.canRepeatGroup(category, gameTime)) {
-        this.log({ type: "msg_skipped", gameTime, message: `Grupo de "${category}" em cooldown` });
-        return;
-      }
-
-      // Suppress map reminders if any message was spoken within 15s
-      if (category === "mapa" && gameTime - st.lastSpeakGameTime < 15) {
-        this.log({ type: "msg_skipped", gameTime, message: `Mapa suprimido: mensagem recente há ${Math.round(gameTime - st.lastSpeakGameTime)}s` });
-        return;
-      }
-
-      // Global rate limiter (12s minimum between speaks)
-      if (!st.canSpeakGlobal(gameTime)) {
-        const prio = CATEGORY_PRIORITIES[category] ?? 0;
-        if (prio >= 2 && decision.priority) {
-          st.queueTriggers([decision.priority]);
-        }
-        this.log({ type: "msg_rate_limited", gameTime, message: `Rate limited: "${category}" (prio ${prio})` });
-        return;
-      }
-
       st.markMessageSpoken(category, gameTime);
       st.markGlobalSpeak(gameTime);
 
@@ -446,30 +544,55 @@ export class Engine extends EventEmitter {
       }
 
       if (!allowed()) return;
-      this.send({ type: "tts_start", message: decision.message });
-      this.engineState.ttsStatus = "speaking";
-      try {
-        const tts = await c.speak(decision.message);
-        const source = decision.skippedLlm ? "heuristic" : decision.fallbackUsed ? "fallback" : "llm";
-        this.updateLastMessage(decision.message, source, decision.llmMs ?? 0, tts.generateMs ?? 0);
-        this.engineState.ttsStatus = "idle";
-        this.send({ type: "tts_done", provider: tts.provider ?? "unknown", generateMs: tts.generateMs ?? 0 });
-        await lg.log("coach_speak", { gameTime, message: decision.message, source });
-        await lg.log("tts_success", { gameTime, provider: tts.provider, message: decision.message, ttsGenerateMs: tts.generateMs ?? 0, llmMs: decision.llmMs });
-        this.log({ type: "coach_speak", gameTime, message: decision.message, source });
-        console.log(`[Engine] [${Math.floor(gameTime / 60)}:${String(Math.floor(gameTime % 60)).padStart(2, "0")}] ${decision.message} [${source}]`);
-      } catch (err) {
-        this.engineState.ttsStatus = "error";
-        await lg.log("tts_error", { gameTime, error: (err as Error).message });
-        this.send({ type: "tts_error", error: (err as Error).message });
-        console.error("[Engine] TTS error:", (err as Error).message);
-      }
+      const source = decision.skippedLlm ? "heuristic" : decision.fallbackUsed ? "fallback" : "llm";
+      this.announce(decision.message, gameTime, source, decision.llmMs ?? 0);
     } else {
       await lg.log("coach_silence", { gameTime, reason: decision.reason });
       this.log({ type: "coach_silence", gameTime, reason: decision.reason });
     }
 
     st.lastCoachingAt = gameTime;
+  }
+
+  // A long sentence must not block the next game reading.
+  private playback: Promise<void> | null = null;
+
+  private announce(message: string, gameTime: number, source: "heuristic" | "llm" | "fallback" = "heuristic", llmMs = 0) {
+    if (this.playback) return;
+    this.playback = this.speakAlert(message, gameTime, source, llmMs)
+      .catch(() => this.log({ type: "engine_error", message: "Falha ao registrar o aviso de voz." }))
+      .finally(() => { this.playback = null; });
+  }
+
+  private async speakAlert(message: string, gameTime: number, source: "heuristic" | "llm" | "fallback" = "heuristic", llmMs = 0) {
+    const { core: c, state, logger } = this.requireRuntime();
+    if (!this.running || !configService.alertsEnabled()) return;
+    const sessionId = logger.sessionId;
+    const review = this.review;
+    const current = () => this.state === state && logger.sessionId === sessionId && this.review === review;
+    this.engineState.ttsStatus = "speaking";
+    this.send({ type: "tts_start", message });
+    let tts: SpeakResult;
+    try {
+      tts = await c.speak(message);
+    } catch {
+      if (!current()) return;
+      const error = "Não foi possível reproduzir o aviso. Teste a voz em Configurações.";
+      this.engineState.ttsStatus = "error";
+      this.send({ type: "tts_error", error });
+      this.log({ type: "tts_error", gameTime, message: error });
+      await logger.log("tts_error", { gameTime, provider: c.settings.ttsProvider, error });
+      return;
+    }
+    if (!current()) return;
+    this.engineState.ttsStatus = "idle";
+    this.updateLastMessage(message, source, llmMs, tts.generateMs ?? 0);
+    this.send({ type: "tts_done", provider: tts.provider, generateMs: tts.generateMs });
+    this.log({ type: "coach_speak", gameTime, message, source });
+    await logger.log("coach_speak", { gameTime, message, source });
+    await logger.log("tts_success", {
+      gameTime, provider: tts.provider, message, ttsGenerateMs: tts.generateMs, playMs: tts.playMs, llmMs,
+    });
   }
 
   private updateLastMessage(message: string, source: "llm" | "heuristic" | "fallback", llmMs: number, ttsMs: number) {
@@ -484,8 +607,9 @@ export class Engine extends EventEmitter {
     if (this.intervalId) { clearInterval(this.intervalId); this.intervalId = null; }
     this.running = false;
     (this as { _ticking?: boolean })._ticking = false;
+    this.clearMatch();
+    this.state = null;
     this.setStatus("idle");
-    this.engineState.gameDetected = false;
     console.log("[Engine] Stopped");
   }
 }
