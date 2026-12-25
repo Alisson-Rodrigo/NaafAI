@@ -1,3 +1,8 @@
+import { TacticalCoach } from "../../core/extra/tactical-coach";
+import { getItemCatalog, type ItemCatalog } from "../../core/ddragon";
+import { loadBuildHistory } from "./build-history";
+import type { BuildHistorySummary } from "../../shared/tactics";
+import path from "path";
 import { LivePersonality, observations, repetitionKey } from "../../core/extra/personality";
 import { LiveCommentary } from "./live-commentary";
 import { frequencies, personality } from "../../shared/personality";
@@ -89,6 +94,7 @@ export class Engine extends EventEmitter {
   private applyConfigToRuntime() {
     const cfg = configService.getAll();
     this.engineState.alertsEnabled = cfg.coach.tacticalAlerts === true;
+    if (cfg.coach.advancedTactics !== true) this.engineState.tactics = undefined;
     this.engineState.voiceMuted = cfg.tts.volume === 0 || cfg.coach.muted === true;
     const llmEnabled = cfg.llm.activeProvider !== "none";
     const llm = cfg.llm.activeProvider === "none" ? null : cfg.llm.providers[cfg.llm.activeProvider];
@@ -249,6 +255,32 @@ export class Engine extends EventEmitter {
 
   private personality = new LivePersonality();
   private commentary = new LiveCommentary();
+  private tacticalCoach = new TacticalCoach();
+  private itemCatalog?: ItemCatalog;
+  private itemCatalogPromise?: Promise<ItemCatalog>;
+  private buildHistoryKey = "";
+  private buildHistory: BuildHistorySummary = { scope: "none", games: 0, items: [] };
+  private buildHistoryPromise?: Promise<void>;
+
+  private ensureTacticalData(champion: string, role: string, logsDir: string) {
+    if (!this.itemCatalog && !this.itemCatalogPromise) {
+      this.itemCatalogPromise = getItemCatalog()
+        .then(catalog => { this.itemCatalog = catalog; return catalog; })
+        .catch(() => {
+          this.itemCatalogPromise = undefined;
+          return new Map();
+        });
+    }
+    const key = `${logsDir}|${champion}|${role}`;
+    if (champion && key !== this.buildHistoryKey && !this.buildHistoryPromise) {
+      this.buildHistoryKey = key;
+      const gameDir = path.join(logsDir, "game");
+      this.buildHistoryPromise = loadBuildHistory(gameDir, champion, role, this.itemCatalog)
+        .then(summary => { if (this.buildHistoryKey === key) this.buildHistory = summary; })
+        .catch(() => {})
+        .finally(() => { this.buildHistoryPromise = undefined; });
+    }
+  }
 
   setMatchCommentary(enabled: boolean): boolean {
     if (enabled) {
@@ -274,6 +306,10 @@ export class Engine extends EventEmitter {
 
   private clearMatch() {
     this.personality = new LivePersonality();
+    this.tacticalCoach = new TacticalCoach();
+    this.buildHistoryKey = "";
+    this.buildHistory = { scope: "none", games: 0, items: [] };
+    this.engineState.tactics = undefined;
     this.commentary.enable(false);
     this.commentary = new LiveCommentary();
     this.engineState.commentary = this.commentary.state;
@@ -401,6 +437,28 @@ export class Engine extends EventEmitter {
     this.setStatus("coaching");
     if (first) this.send({ type: "game_detected", champion: snapshot.activePlayerChampion, gameTime });
 
+    const advanced = configService.advancedTacticsEnabled();
+    const events = snapshot.events ?? [];
+    if (st.lastAnalyzedGameTime === null) {
+      const recent = events.findIndex(e => Number(e.EventTime) >= gameTime - 10);
+      st.lastSeenEventCount = recent < 0 ? events.length : recent;
+    }
+    const incoming = events.slice(st.lastSeenEventCount);
+    let tacticalAlertsQueue: ReturnType<TacticalCoach["evaluate"]>["voiceAlerts"] = [];
+    if (advanced) {
+      this.ensureTacticalData(snapshot.activePlayerChampion, snapshot.activePlayerPosition, c.settings.logsDir);
+      const tactical = this.tacticalCoach.evaluate(snapshot, {
+        newEvents: incoming,
+        catalog: this.itemCatalog,
+        history: this.buildHistory,
+        goldThreshold: c.settings.stalledGoldThreshold,
+      });
+      this.engineState.tactics = tactical.state;
+      tacticalAlertsQueue = tactical.voiceAlerts;
+    } else {
+      this.engineState.tactics = undefined;
+    }
+
     // Capture sessions independently of voice. Recheck the switch after asynchronous work.
     const allowed = () => this.running && this.state === st && configService.alertsEnabled();
     if (!allowed()) {
@@ -446,14 +504,32 @@ export class Engine extends EventEmitter {
     }
 
     // Do not announce the whole event history when opening the app mid-match.
-    const events = snapshot.events ?? [];
-    if (st.lastAnalyzedGameTime === null) {
-      const recent = events.findIndex(e => Number(e.EventTime) >= gameTime - 10);
-      st.lastSeenEventCount = recent < 0 ? events.length : recent;
-    }
-    const incoming = events.slice(st.lastSeenEventCount);
     const { triggers: newTriggers, strategicContext } = await c.analyzeSnapshot(snapshot, st);
     if (!allowed()) return;
+    if (advanced) {
+      const timingHint = newTriggers.find(t => t.startsWith("gank timing:"));
+      if (timingHint) {
+        const tactical = this.tacticalCoach.evaluate(snapshot, {
+          catalog: this.itemCatalog,
+          history: this.buildHistory,
+          goldThreshold: c.settings.stalledGoldThreshold,
+          jungleTimingHint: timingHint,
+        });
+        this.engineState.tactics = tactical.state;
+        tacticalAlertsQueue = [...tacticalAlertsQueue, ...tactical.voiceAlerts];
+      }
+      const order = { jungler: 0, power: 1, buy: 2, threat: 3 };
+      const urgent = tacticalAlertsQueue
+        .filter(a => st.canRepeatMessage(`tactic:${a.key}`, gameTime, a.cooldown))
+        .sort((a, b) => order[a.kind] - order[b.kind])[0];
+      if (urgent && !this.playback && (st.canSpeakGlobal?.(gameTime, Math.min(gap, 8)) ?? true) && allowed()) {
+        st.markMessageSpoken(`tactic:${urgent.key}`, gameTime);
+        st.markGlobalSpeak(gameTime);
+        this.announce(urgent.text, gameTime);
+        st.lastCoachingAt = gameTime;
+        return;
+      }
+    }
     const personal = personalEvents(snapshot, previousKda);
     if (newTriggers.some(t => t.startsWith("você morreu"))) {
       const index = personal.indexOf("morte pessoal");
@@ -538,8 +614,18 @@ export class Engine extends EventEmitter {
           if (ai.due(gameTime)) {
             const { llm } = configService.getAll();
             if (llm.activeProvider !== "none") {
-              void ai.request(gameTime, options, llm.providers[llm.activeProvider]);
-              if (ai.state.status === "loading") return;
+              const notify = () => {
+                if (this.commentary === ai && this.running && this.state === st) {
+                  this.send({ type: "status_change", status: this.engineState.status });
+                }
+              };
+              const request = ai.request(gameTime, options, llm.providers[llm.activeProvider]);
+              if (ai.state.status === "loading") {
+                notify();
+                void request.finally(notify);
+                return;
+              }
+              void request;
             }
           }
         }

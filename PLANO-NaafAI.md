@@ -2,7 +2,7 @@
 
 **Objetivo** — Criar um coach pessoal de League of Legends para Windows, em português, aproveitando o F.E.R.R.O. O primeiro resultado útil será abrir uma partida de teste, acompanhar os próprios números e revisar o desempenho no fim, sem serviço pago obrigatório.
 
-**Situação atual** — A fase 5.1 passou nas verificações automáticas e na simulação da interface no Windows. A síntese local foi conferida com três vozes. A validação dos serviços reais e da proteção nativa do Windows continua pendente.
+**Situação atual** — A fase 5 (5.1, 5.2 e 5.3) passou nas verificações automáticas (`typecheck`, `test` e `build`). A síntese local foi conferida com três vozes na etapa 5.1. A validação dos serviços reais, do áudio em partida e da proteção nativa do Windows continua pendente.
 
 ## 1. O que já temos
 
@@ -116,10 +116,14 @@ O ajuste de pronúncia do Piper usa números por extenso e ritmo mais pausado co
 
 **Validação** — Windows, Node.js 24.24.0, tipos e build aprovados. Em 27 arquivos, 263 testes passaram e um teste exclusivo de Linux foi ignorado. A interface compilada com IPC simulado foi conferida em 1084 × 711 e 884 × 561. Duas prévias produziram zero gravações de configuração e o botão de confirmação produziu uma. A síntese real gerou WAVs com Microsoft Maria Desktop, Faber e Jeff. Com os processos já carregados, o tempo de geração da frase de abate e objetivo foi de 39 a 49 ms para Maria, 430 a 485 ms para Faber e 523 ms para Jeff em uma execução local. São medidas de síntese, sem espera pela próxima leitura do jogo ou pelo dispositivo de áudio.
 
-#### Próximas etapas da fase 5
+#### Fases 5.2 e 5.3 · Personalidade, frequência e reações
 
-- [ ] 5.2 · Personalidade, incluindo Tryhard, For Fun e a opção Dicas e Fofoca.
-- [ ] 5.3 · Frequência, variedade e reações a eventos da partida.
+- [x] 5.2 · `src/shared/personality.ts`, `src/core/extra/personality.ts` e `src/renderer/components/settings/PersonalityPanel.tsx` disponibilizam os modos **Tryhard** e **For Fun**, a opção **Dicas e Fofoca** (exclusiva do For Fun), controle **Som na partida** (mantém o texto visível quando mutado) e prévia sem reativar avisos desligados.
+- [x] 5.3 · Frequência configurável (`Discreta` 20 s/180 s, `Equilibrada` 12 s/100 s, `Frequente` 5 s/60 s), rotação de falas sem repetição imediata, chaves de repetição por categoria/evento, reações a sequência de abates, abate + assistência, contagem de retorno na morte, ouro parado e comentário opcional por IA (`src/main/services/live-commentary.ts`) restrito a índices numéricos (`1–9`), com até 5 consultas por partida e intervalo de 90 s.
+- [x] Ajustes da revisão da fase 5: Tryhard/For Fun isolados do tom legado `puto`/`meme` no início e em abates (sem palavrão no For Fun), inicialização de `lastAside` ao entrar no meio da partida (evita fofoca instantânea) e notificação de `status_change` na interface quando a consulta de comentário por IA entra em carregamento ou conclui.
+- [ ] Conferir em uma partida real no Windows a cadência das falas, **Dicas e Fofoca** e o comentário opcional por IA com provedor configurado.
+
+**Validação** — Windows, `npm run typecheck`, `npm test` e `npm run build` aprovados. Em 28 arquivos, 276 testes passaram e um específico do Linux foi ignorado. Os novos testes em `tests/personality.test.tsx` (13 casos) cobrem padrões, `repetitionKey`, `paceComment`, `observations` sem nomes, reações/variedade, proteção contra fofoca no início no meio da partida, `LiveCommentary`, validação em `config-service`, `PersonalityPanel` e indicadores em `CurrentMatch`.
 
 **Aceite** — O perfil persiste após reiniciar. A falta de uma voz compatível mantém o texto acessível. Alterar o perfil não reativa avisos desligados.
 

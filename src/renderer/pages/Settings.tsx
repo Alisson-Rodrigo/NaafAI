@@ -45,6 +45,9 @@ export default function Settings() {
         <ToggleRow label="Avisos táticos" desc="Desligados por padrão. Você pode ouvir dados visíveis, como seu nível e ouro. O uso de voz da ElevenLabs pode consumir créditos."
           checked={config.coach.tacticalAlerts === true}
           onChange={v => updateConfig("coach.tacticalAlerts", v)} />
+        <ToggleRow label="Dicas táticas avançadas (risco)" desc="Desligadas por padrão. Usa apenas dados visíveis no Tab, eventos oficiais, Data Dragon e suas builds locais para avisar aparições do jungler em eventos, vantagem/desvantagem de ouro, ameaças inimigas e o que comprar na base."
+          checked={config.coach.advancedTactics === true}
+          onChange={v => updateConfig("coach.advancedTactics", v)} />
         {config.credentialsLocked && <p role="alert" className="text-sm text-amber-300">
           Há chaves bloqueadas. Verifique o perfil do Windows antes de substituir qualquer chave antiga.
         </p>}

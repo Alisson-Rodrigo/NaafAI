@@ -60,7 +60,7 @@ const asides = [
 
 export class LivePersonality {
   private cursor = new Map<string, number>();
-  private lastAside = 0;
+  private lastAside: number | null = null;
   private lastCombat = 0;
   private lastPace = 0;
   private lastGold = -1;
@@ -71,6 +71,9 @@ export class LivePersonality {
   private assisted = false;
 
   observe(snapshot: GameSnapshot, previousKda?: string) {
+    if (this.lastAside === null) {
+      this.lastAside = snapshot.gameTime > 60 ? snapshot.gameTime : 0;
+    }
     const [kills, deaths, assists] = snapshot.activePlayerKda.split("/").map(Number);
     const [before, losses, help] = (previousKda ?? snapshot.activePlayerKda).split("/").map(Number);
     if (deaths !== losses || kills < before) this.killsSinceDeath = 0;
@@ -89,7 +92,8 @@ export class LivePersonality {
   }
 
   canChat(time: number, lastSpeech: number, profile: Personality) {
-    return profile.style === "fun" && profile.gossip && time - this.lastAside >= frequencies[profile.frequency].chatter &&
+    const lastAside = this.lastAside ?? 0;
+    return profile.style === "fun" && profile.gossip && time - lastAside >= frequencies[profile.frequency].chatter &&
       time - this.lastCombat >= 20 && time - lastSpeech >= 15;
   }
 
@@ -114,8 +118,8 @@ export class LivePersonality {
       return this.rotate("conversa", asides);
     }
     if (trigger === "início") {
-      if (!fun) return base;
-      return tone === "serio" ? "Bora! Hoje eu fico de olho no placar com você." : base;
+      if (!fun) return tone === "serio" ? base : "Partida iniciada. Foco nos objetivos e no placar.";
+      return tone === "serio" ? "Bora! Hoje eu fico de olho no placar com você." : "Partida na tela! Bora pra cima.";
     }
     if (trigger === "abate pessoal") {
       if (this.burst > 1) return (fun ? "Que sequência! " : "") + this.burst + " abates nessa troca!";
@@ -124,7 +128,7 @@ export class LivePersonality {
         return (fun ? "Tá voando! " : "") + this.killsSinceDeath + " abates seguidos sem morrer.";
       if (kills === 1) return fun ? "Saiu o primeiro! O placar é todo seu." : "Primeiro abate!";
       if (fun) return choose([
-        tone === "puto" ? "Que abate, porra! Já são " + kills + "." : "Mais um pra conta! Já são " + kills + " abates.",
+        "Mais um pra conta! Já são " + kills + " abates.",
         "Pode atualizar a estatística. " + kills + " abates pra você!",
         deaths ? "Boa! " + kills + " abates no placar." : "Sem passar pela fonte! " + kills + " abates e nenhuma morte.",
       ]);

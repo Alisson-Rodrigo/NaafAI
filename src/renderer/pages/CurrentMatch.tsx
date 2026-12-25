@@ -1,3 +1,4 @@
+import type { TacticalSnapshot, PowerVerdict } from "../../shared/tactics";
 import { commentInterval, commentLimit, frequencies, personality, styles, type CommentaryState } from "../../shared/personality";
 import { useEffect, useState } from "react";
 import type { TabId } from "../App";
@@ -103,7 +104,108 @@ function MatchCommentary({ config, commentary, source }: {
   </section>;
 }
 
+const verdictText: Record<PowerVerdict, string> = {
+  ahead: "Mais forte",
+  even: "Equilibrado",
+  behind: "Mais fraco",
+};
+
+function signedGold(value: number) {
+  const rounded = Math.round(value);
+  return (rounded > 0 ? "+" : rounded < 0 ? "−" : "") + Math.abs(rounded).toLocaleString("pt-BR");
+}
+
+function TacticalBoard({ tactics }: { tactics: TacticalSnapshot }) {
+  return (
+    <section className="tactical-board" aria-label="Análise tática ao vivo">
+      <div className="tactical-grid">
+        <article className="card-glass tactical-card">
+          <div className="tactical-card-head">
+            <h3>Força e ouro</h3>
+            {tactics.laneMatchup && (
+              <span className={`tactical-badge tactical-${tactics.laneMatchup.verdict}`}>
+                {verdictText[tactics.laneMatchup.verdict]}
+              </span>
+            )}
+          </div>
+          {tactics.laneMatchup ? (
+            <p className="tactical-main">
+              vs {tactics.laneMatchup.opponent}: <strong>{signedGold(tactics.laneMatchup.goldDiff)} ouro</strong>
+              {" · "}nv {tactics.laneMatchup.yourLevel}/{tactics.laneMatchup.opponentLevel}
+              {" · "}{tactics.laneMatchup.yourItems}/{tactics.laneMatchup.opponentItems} itens
+            </p>
+          ) : (
+            <p className="tactical-muted">Oponente de rota ainda não identificado.</p>
+          )}
+          <p className="tactical-muted">
+            Time: <strong className={`tactical-text-${tactics.teamGold.verdict}`}>{signedGold(tactics.teamGold.goldDiff)} ouro</strong>
+            {" · "}{tactics.archetypeLabel}
+          </p>
+        </article>
+
+        <article className="card-glass tactical-card">
+          <div className="tactical-card-head">
+            <h3>Jungler inimigo</h3>
+            <span className="tactical-muted">{tactics.jungler?.champion ?? "—"}</span>
+          </div>
+          <p className="tactical-main">{tactics.jungler?.summary ?? "Aguardando identificação da rota da selva."}</p>
+          {tactics.threats.length > 0 && (
+            <div className="tactical-chips">
+              {tactics.threats.map(label => <span key={label} className="tactical-chip">{label}</span>)}
+            </div>
+          )}
+        </article>
+      </div>
+
+      <article className="card-glass tactical-card">
+        <div className="tactical-card-head">
+          <h3>Sugestão para a base</h3>
+          <span className="tactical-muted">{tactics.roleLabel}</span>
+        </div>
+        <p className="tactical-main">{tactics.baseAdvice}</p>
+        {tactics.recommended.length > 0 && (
+          <ul className="tactical-items">
+            {tactics.recommended.map(item => (
+              <li key={item.id}>
+                <div>
+                  <strong>{item.name}</strong>
+                  <span className="tactical-muted"> · {item.reason}</span>
+                </div>
+                <span className={`tactical-price ${item.affordable ? "is-ready" : ""}`}>
+                  {item.price.toLocaleString("pt-BR")}g
+                  {item.affordable ? " · Compra agora" : ` · Faltam ${item.missingGold.toLocaleString("pt-BR")}g`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {tactics.history.games > 0 && tactics.history.items.length > 0 && (
+          <p className="tactical-muted mt-2">
+            Seu histórico ({tactics.history.games} {tactics.history.games === 1 ? "jogo" : "jogos"}{tactics.history.scope === "role" ? " nesta rota" : " com o campeão"}):{" "}
+            {tactics.history.items.slice(0, 4).map(i => i.name).join(" · ")}
+          </p>
+        )}
+      </article>
+
+      {tactics.alerts.length > 0 && (
+        <article className="card-glass tactical-card">
+          <h3>Últimas leituras táticas</h3>
+          <ul className="tactical-feed">
+            {tactics.alerts.map((entry, idx) => (
+              <li key={`${entry.kind}-${entry.gameTime}-${idx}`}>
+                <span className="tactical-muted">{clock(entry.gameTime)}</span>
+                <span>{entry.text}</span>
+              </li>
+            ))}
+          </ul>
+        </article>
+      )}
+    </section>
+  );
+}
+
 interface PanelProps extends Navigate {
+  tactics?: TacticalSnapshot;
   commentary?: CommentaryState;
   source?: EngineState["lastMessageSource"];
   match: Match;
@@ -114,7 +216,7 @@ interface PanelProps extends Navigate {
   onStart: () => void;
 }
 
-export function MatchPanel({ match, commentary, source, status, ttsStatus, lastMessage, config, onNavigate, onStart }: PanelProps) {
+export function MatchPanel({ match, tactics, commentary, source, status, ttsStatus, lastMessage, config, onNavigate, onStart }: PanelProps) {
   const [suggestPause, setPause] = useState(false);
   const [revision, refresh] = useState(0);
   useEffect(() => {
@@ -200,6 +302,7 @@ export function MatchPanel({ match, commentary, source, status, ttsStatus, lastM
           <span className="text-teal-200">{source === "llm" ? "Escolha da IA" : "Último aviso"} · </span>{lastMessage}
         </p>
       )}
+      {match.phase === "live" && tactics && <TacticalBoard tactics={tactics} />}
       {match.phase === "live" && config && <MatchCommentary commentary={commentary} source={source} config={config}/>}
       {match.phase === "ended" && <div className="flex items-center justify-between gap-3">
         {suggestPause && <p role="status" className="text-sm text-amber-200">Três derrotas seguidas. Que tal uma pausa antes da próxima partida?</p>}
@@ -237,6 +340,6 @@ export default function CurrentMatch({ onNavigate }: Navigate) {
 
   if (failed) return <p role="alert">Não foi possível ler o estado do aplicativo. Abra a aba novamente.</p>;
   if (!engine) return <p role="status">Carregando painel…</p>;
-  return <MatchPanel commentary={engine.commentary} source={engine.lastMessageSource} match={engine.currentMatch ?? { phase: "waiting" }} status={engine.status} ttsStatus={engine.ttsStatus} lastMessage={engine.lastMessage} config={config}
+  return <MatchPanel tactics={engine.tactics} commentary={engine.commentary} source={engine.lastMessageSource} match={engine.currentMatch ?? { phase: "waiting" }} status={engine.status} ttsStatus={engine.ttsStatus} lastMessage={engine.lastMessage} config={config}
     onStart={() => void window.ferroAPI.startEngine().catch(() => setFailed(true))} onNavigate={onNavigate} />;
 }

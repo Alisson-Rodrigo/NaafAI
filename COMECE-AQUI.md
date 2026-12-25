@@ -88,4 +88,12 @@ Para repetir a simulação sem LoL nem chave, execute `npm.cmd test -- tests/cur
 5. Em **Partida e privacidade**, confira **Avisos táticos**. Salvar a voz mantém essa opção como estava. Com os avisos ativos e volume zero, o último aviso aparece em texto. Se faltar o modelo ao abrir o app, inicie o acompanhamento manualmente em **Partida atual** ou selecione outra voz em **Configurações**.
 6. Para conferir a fila de áudio, o volume, a persistência e a continuidade do acompanhamento sem serviços externos, execute `npm.cmd test -- tests/audio-worker.test.ts tests/voice-volume.test.ts tests/voice-list-service.test.ts tests/current-match.test.ts tests/credentials.test.ts`.
 
+## Conferir as fases 5.2 e 5.3 · Personalidade e reações
+
+1. Abra **Mensagens**. No topo, alterne entre **Tryhard** e **For Fun** e ajuste a **Frequência dos avisos** (`Discreta`, `Equilibrada` ou `Frequente`).
+2. Em **For Fun**, ative **Dicas e Fofoca** para ouvir comentários nos momentos tranquilos (fora de combate e respeitando o intervalo mínimo da frequência).
+3. Use **Som na partida** para silenciar apenas o áudio mantendo o último aviso em texto em **Partida atual**. Use **Ouvir prévia** para testar uma frase sem reativar avisos desligados.
+4. Em **Partida atual**, durante uma partida ao vivo com provedor de IA configurado e avisos ativos, use **Ativar IA nesta partida** para permitir até 5 escolhas por índice numérico (sem texto livre da LLM na fila de voz). A autorização termina com a partida.
+5. Para validar sem jogo nem serviços externos, execute `npm.cmd test -- tests/personality.test.tsx`.
+
 O [guia original do F.E.R.R.O](REFERENCIA-FERRO.md) foi preservado com outro nome para manter o README do NaafAI. Consulte também os [créditos](THIRD-PARTY-NOTICES.md).

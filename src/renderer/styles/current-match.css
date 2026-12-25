@@ -69,3 +69,98 @@
   .live-counters div { padding: 14px 16px; }
   .live-counters dd:first-of-type { margin: 5px 0 2px; }
 }
+
+.tactical-board {
+  display: grid;
+  gap: 14px;
+}
+.tactical-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.tactical-card {
+  padding: 16px 18px;
+  display: grid;
+  gap: 8px;
+}
+.tactical-card h3 {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #cfe4f7;
+}
+.tactical-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tactical-main {
+  font-size: 14px;
+  color: #eef6ff;
+  line-height: 1.45;
+}
+.tactical-muted {
+  font-size: 12px;
+  color: #9bb4cd;
+}
+.tactical-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.tactical-ahead, .tactical-text-ahead { color: #7ef3db; }
+.tactical-ahead { background: rgba(69, 218, 206, 0.14); border: 1px solid rgba(69, 218, 206, 0.35); }
+.tactical-even, .tactical-text-even { color: #cfe4f7; }
+.tactical-even { background: rgba(207, 228, 247, 0.1); border: 1px solid rgba(207, 228, 247, 0.25); }
+.tactical-behind, .tactical-text-behind { color: #ffb4a2; }
+.tactical-behind { background: rgba(255, 130, 110, 0.14); border: 1px solid rgba(255, 130, 110, 0.35); }
+.tactical-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tactical-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 166, 35, 0.14);
+  border: 1px solid rgba(245, 166, 35, 0.32);
+  color: #ffd599;
+}
+.tactical-items, .tactical-feed {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.tactical-items li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.tactical-price {
+  font-size: 12px;
+  color: #9bb4cd;
+  white-space: nowrap;
+}
+.tactical-price.is-ready {
+  color: #7ef3db;
+  font-weight: 600;
+}
+.tactical-feed li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: #d7e6f5;
+}
+@media (max-width: 720px) {
+  .tactical-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

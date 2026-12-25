@@ -1,3 +1,4 @@
+import type { TacticalSnapshot } from "./tactics";
 import type { Personality, CommentaryState } from "./personality";
 import type { GoalSettings } from "./history";
 import type { CurrentMatch, Platform } from "./match";
@@ -17,6 +18,7 @@ export interface EngineState {
   voiceMuted?: boolean;
   commentary?: CommentaryState;
   currentMatch?: CurrentMatch;
+  tactics?: TacticalSnapshot;
   gameTime: number;
   activeChampion: string;
   lastMessage: string;
@@ -102,6 +104,7 @@ export interface FerroConfig {
   };
   coach: Partial<Personality> & {
     tacticalAlerts?: boolean;
+    advancedTactics?: boolean;
     messageMode: MessageMode;
   };
   game: {

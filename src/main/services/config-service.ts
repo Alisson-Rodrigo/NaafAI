@@ -50,6 +50,7 @@ const DEFAULT_CONFIG: FerroConfig = {
     ...personality({}),
     messageMode: "serio",
     tacticalAlerts: false,
+    advancedTactics: false,
   },
   game: {
     pollIntervalSeconds: 5,
@@ -158,7 +159,7 @@ export function validateSetting(key: string, value: unknown): void {
     }
     return;
   }
-  if (["logging.logSnapshots", "logging.logLlmPayloads", "coach.tacticalAlerts"].includes(key) && typeof value === "boolean") return;
+  if (["logging.logSnapshots", "logging.logLlmPayloads", "coach.tacticalAlerts", "coach.advancedTactics"].includes(key) && typeof value === "boolean") return;
   if (key === "tts.volume" && typeof value === "number" && value >= 0 && value <= 1) return;
   if (typeof value !== "string" || value.length > 1024 || /[\r\n\0]/.test(value)) return reject();
   if (key === "riot.platform" && Object.hasOwn(platforms, value)) return;
@@ -173,6 +174,10 @@ export function validateSetting(key: string, value: unknown): void {
 
 export function alertsEnabled(): boolean {
   return getConfigStore().get("coach")?.tacticalAlerts === true;
+}
+
+export function advancedTacticsEnabled(): boolean {
+  return getConfigStore().get("coach")?.advancedTactics === true;
 }
 
 export function reset(): void {
