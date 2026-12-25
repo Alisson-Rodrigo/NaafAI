@@ -3,6 +3,19 @@ import { summarizeFinishedMatch } from "../../core/extra/scouting";
 import { platforms, type HistoryResult, type MatchResult, type Platform } from "../../shared/match";
 
 export class RiotHistory {
+  // Only the most recent manual post-game queries, kept in memory for this account.
+  private owner = "";
+  private recent: MatchResult[] = [];
+
+  forDraft(riotId: string, platform: Platform): MatchResult[] {
+    return riotId && this.owner === platform + "/" + riotId.toLowerCase() ? this.recent : [];
+  }
+
+  clear() {
+    this.recent = [];
+    this.owner = "";
+  }
+
   private busy = false;
   private retryAt = 0;
 
@@ -30,6 +43,11 @@ export class RiotHistory {
         if (result) matches.push(result);
       }
       if (signal.aborted) return { ok: false, reason: "unavailable" };
+      const owner = platform + "/" + riotId.toLowerCase();
+      if (this.owner !== owner) this.clear();
+      this.owner = owner;
+      const distinct = new Map([...this.recent, ...matches].map(m => [m.playedAt, m]));
+      this.recent = [...distinct.values()].sort((a, b) => b.playedAt - a.playedAt).slice(0, 20);
       return { ok: true, matches };
     } catch (error) {
       if (signal.aborted) return { ok: false, reason: "unavailable" };

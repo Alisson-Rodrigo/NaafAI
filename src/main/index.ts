@@ -1,3 +1,4 @@
+import { closeWindowsAudio } from "../core/windows-audio";
 import { app, BrowserWindow, Menu, shell } from "electron";
 import { join } from "path";
 import { build, productName } from "../../package.json";
@@ -110,6 +111,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(createWindow);
+
+app.on("before-quit", closeWindowsAudio);
 
 app.on("window-all-closed", () => {
   log("All windows closed, quitting");

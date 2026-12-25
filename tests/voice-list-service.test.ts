@@ -17,7 +17,8 @@ vi.mock("fs/promises", async () => {
   return {
     ...actual,
     readdir: async (dir: string) => {
-      if (dir === VOICES_DIR) return ["pt_BR-faber-medium.onnx", "pt_BR-cadu-medium.onnx", "readme.txt"];
+      if (dir === VOICES_DIR) return ["pt_BR-faber-medium.onnx", "pt_BR-cadu-medium.onnx", "readme.txt",
+        "pt_BR-faber-medium.onnx.json", "pt_BR-cadu-medium.onnx.json", "incomplete.onnx"];
       return (actual as typeof import("fs/promises")).readdir(dir);
     },
   };
@@ -57,4 +58,14 @@ describe("voice-list-service", () => {
       expect(voices).toEqual([]);
     });
   });
+});
+
+it("lists Brazilian female voices first and keeps other installed voices available", async () => {
+  const { parseSystemVoices } = await import("../src/main/services/voice-list-service");
+  const list = parseSystemVoices(JSON.stringify([
+    { id: "Z", locale: "en-US", gender: "Female" }, { id: "D", locale: "pt-BR", gender: "Male" },
+    { id: "M", locale: "pt-BR", gender: "Female" }, {},
+  ]));
+  expect(list.map(v => v.name)).toEqual(["M", "D", "Z"]);
+  expect(parseSystemVoices("[]")).toEqual([]);
 });

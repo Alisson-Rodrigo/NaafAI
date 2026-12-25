@@ -5,7 +5,9 @@ interface Participant {
   riotIdGameName?: string;
   riotIdTagline?: string;
   championName: string;
+  championId?: number;
   teamId: number;
+  teamPosition?: string;
   kills: number;
   deaths: number;
   assists: number;
@@ -23,7 +25,7 @@ function isPlayer(value: unknown): value is Participant {
 export function summarizeFinishedMatch(raw: unknown, myPuuid: string, id: string): MatchResult | null {
   const game = raw as {
     metadata?: { matchId?: string };
-    info?: { gameEndTimestamp: number; gameDuration: number; participants: unknown[] };
+    info?: { gameMode?: string; gameEndTimestamp: number; gameDuration: number; participants: unknown[] };
   } | null;
   const info = game?.info;
   if (game?.metadata?.matchId !== id || !info || !Number.isFinite(info.gameEndTimestamp) ||
@@ -33,8 +35,14 @@ export function summarizeFinishedMatch(raw: unknown, myPuuid: string, id: string
   const players = info.participants.filter(isPlayer);
   const me = players.find(p => p.puuid === myPuuid);
   if (!me) return null;
-  const counters = (p: Participant) => ({ champion: p.championName, kda: `${p.kills}/${p.deaths}/${p.assists}` });
+  const counters = (p: Participant) => ({
+    ...(Number.isSafeInteger(p.championId) && Number(p.championId) > 0 ? { championId: p.championId } : {}),
+    champion: p.championName, kda: `${p.kills}/${p.deaths}/${p.assists}`,
+  });
   return {
+    matchId: id,
+    ...(typeof info.gameMode === "string" ? { gameMode: info.gameMode } : {}),
+    ...(typeof me.teamPosition === "string" ? { role: me.teamPosition } : {}),
     ...counters(me), won: me.win, duration: info.gameDuration, playedAt: info.gameEndTimestamp,
     opponents: players.filter(p =>
       p.teamId !== me.teamId && p.puuid !== myPuuid &&

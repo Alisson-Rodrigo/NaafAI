@@ -75,3 +75,58 @@ it("prepares Brazilian Portuguese speech while preserving the written counters",
   expect(JSON.parse(piperConfigForCli(JSON.stringify(original))!).phoneme_id_map.r).toEqual([7]);
   expect(original.phoneme_id_map.r).toEqual([4]);
 });
+
+it("keeps pitch adjustments within the audio header and preserves PCM and the original buffer", async () => {
+  const { tuneWav } = await import("../src/core/voice");
+  const wav = Buffer.alloc(50);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt32LE(22050, 24);
+  wav.writeUInt16LE(2, 32);
+  wav.writeInt16LE(2101, 44);
+  const high = tuneWav(wav, 2 ** (1 / 12));
+  expect(high.readUInt32LE(24)).toBe(23361);
+  expect(high.readUInt32LE(28)).toBe(46722);
+  expect(high.subarray(44)).toEqual(wav.subarray(44));
+  expect(wav.readUInt32LE(24)).toBe(22050);
+  expect(tuneWav(wav, 1)).toBe(wav);
+  expect(() => tuneWav(Buffer.alloc(2), 1.05)).toThrow();
+});
+
+it("mutes all providers before synthesis, including paid requests", async () => {
+  const { speak } = await import("../src/core/voice");
+  const { settings } = await import("../src/core/config");
+  for (const ttsProvider of ["say", "piper", "elevenlabs"]) {
+    expect(await speak("Olá", { ...settings, ttsEnabled: true, ttsProvider, ttsVolume: 0 }))
+      .toEqual({ generateMs: 0, playMs: 0, provider: "disabled" });
+  }
+});
+
+it("shortens long silence on Windows without touching words, short pauses or the extended WAV header", async () => {
+  const { shortenPauses, scaleWavVolume } = await import("../src/core/voice");
+  const pcm = Buffer.alloc(46 + 6000);
+  pcm.write("RIFF");
+  pcm.writeUInt32LE(pcm.length - 8, 4);
+  pcm.write("WAVEfmt ", 8);
+  pcm.writeUInt32LE(18, 16);
+  pcm.writeUInt16LE(1, 20);
+  pcm.writeUInt16LE(1, 22);
+  pcm.writeUInt32LE(1000, 24);
+  pcm.writeUInt16LE(16, 34);
+  pcm.write("data", 38);
+  pcm.writeUInt32LE(pcm.length - 46, 42);
+  expect(() => shortenPauses(pcm)).toThrow();
+  pcm.writeInt16LE(2000, 1046);
+  pcm.writeInt16LE(-2000, 1246);
+  pcm.writeInt16LE(3000, 4046);
+  const shortened = shortenPauses(pcm);
+  expect(shortened.length).toBe(46 + 2 * (80 + 101 + 320 + 1 + 80));
+  expect(shortened.readUInt32LE(4)).toBe(shortened.length - 8);
+  expect(shortened.readUInt32LE(42)).toBe(shortened.length - 46);
+  const scaled = scaleWavVolume(shortened, 0.5);
+  expect(scaled.subarray(0, 46)).toEqual(shortened.subarray(0, 46));
+  expect(scaled.readInt16LE(206)).toBe(1000);
+  expect(scaled.readInt16LE(406)).toBe(-1000);
+  expect(scaled.readInt16LE(scaled.length - 162)).toBe(1500);
+  expect(shortenPauses(shortened)).toEqual(shortened);
+});

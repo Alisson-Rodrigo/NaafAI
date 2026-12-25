@@ -50,3 +50,29 @@ it("never sends a request without a key or after the next match starts", async (
   expect(await pending).toEqual({ ok: false, reason: "unavailable" });
   expect(http).not.toHaveBeenCalled();
 });
+
+it("shares distinct post-game results only with the same account and platform until reset", async () => {
+  const http = vi.fn(async (url: string) => {
+    if (url.includes("by-riot-id")) return Response.json({ puuid: "own" });
+    if (url.includes("by-puuid")) return Response.json(["BR1_35"]);
+    const participant = { teamId: 100, championId: 99, puuid: "own", championName: "Lux", kills: 3, deaths: 2, assists: 5, win: true };
+    return Response.json({
+      metadata: { matchId: "BR1_35" },
+      info: { gameEndTimestamp: 1720000000000, gameDuration: 1220, participants: [
+        participant, { ...participant, teamId: 200, puuid: "opponent", championId: 55, championName: "Katarina",
+          riotIdGameName: "Private", riotIdTagline: "BR1", win: false },
+      ] },
+    });
+  });
+  const history = new RiotHistory(http, 0);
+  await load(history);
+  await load(history);
+  const matches = history.forDraft("Player 1#BR1", "br1");
+  expect(matches).toHaveLength(1);
+  expect(matches[0]).toMatchObject({ championId: 99, opponents: [{ championId: 55 }] });
+  expect(JSON.stringify(matches)).not.toMatch(/Private|puuid|ficticia/);
+  expect(history.forDraft("Player 1#BR1", "na1")).toEqual([]);
+  expect(history.forDraft("Player 2#BR1", "br1")).toEqual([]);
+  history.clear();
+  expect(history.forDraft("Player 1#BR1", "br1")).toEqual([]);
+});

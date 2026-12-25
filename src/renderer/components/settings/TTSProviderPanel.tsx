@@ -1,14 +1,31 @@
+import type { VoiceProfile } from "../../../shared/voice";
 import { useEffect, useRef, useState } from "react";
 import type { FerroConfig, StartupState, TTSProviderType, PiperVoiceOption, PiperProgress, VoiceOption } from "../../../shared/types";
 import APIKeyInput from "./APIKeyInput";
 import VoiceSelector from "./VoiceSelector";
 
 const PROVIDERS: { id: TTSProviderType; name: string; desc: string; badge: string }[] = [
-  { id: "piper", name: "Piper", desc: "Local, rápido, PT-BR", badge: "Gratuito" },
-  { id: "elevenlabs", name: "ElevenLabs", desc: "Voz natural na nuvem", badge: "Pago" },
-  { id: "system", name: "Sistema", desc: "Voz do Windows", badge: "Gratuito" },
+  { id: "piper", name: "Piper", desc: "Modelos locais em português", badge: "Gratuito" },
+  { id: "system", name: "Windows", desc: "Vozes instaladas no PC", badge: "Gratuito" },
+  { id: "elevenlabs", name: "ElevenLabs", desc: "Voz na nuvem", badge: "Pago" },
 ];
 
+
+const examples = [
+  ["Abate e objetivo", "Boa, você já tem 3 abates! O dragão nasce em 30 segundos."],
+  ["Ouro", "Você tem 1747 de ouro."],
+  ["Nível", "Você chegou ao nível 6."],
+];
+
+function VoiceSlider({ name, label, value, min, max, step, change }: {
+  name: string; label: string; value: number; min: number; max: number; step: number; change: (v: number) => void;
+}) {
+  return <label className="block">
+    <span className="flex justify-between text-sm">{name}<span className="text-teal-200">{label}</span></span>
+    <input className="mt-3 w-full cursor-pointer accent-teal-300" type="range" aria-label={name} aria-valuetext={label}
+      value={value} min={min} max={max} step={step} onChange={e => change(Number(e.target.value))}/>
+  </label>;
+}
 
 interface Props {
   config: FerroConfig;
@@ -30,12 +47,34 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
   const [startupState, setStartupState] = useState<StartupState | null>(null);
   const voiceRequest = useRef(0);
 
-  const active = config.tts.activeProvider;
+  const [active, choose] = useState(config.tts.activeProvider);
+  const [piper, setPiper] = useState(config.tts.providers.piper.modelPath);
+  const [system, setSystem] = useState(config.tts.providers.system.voice);
+  const [speed, setSpeed] = useState(config.tts.speed ?? 1);
+  const [pitch, setPitch] = useState(config.tts.pitch ?? 0);
+  const [volume, setVolume] = useState(config.tts.volume);
+  const [example, setExample] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [selectedElevenVoiceId, setElevenVoice] = useState(config.tts.providers.elevenlabs.voiceId);
+  const draft = {
+    provider: active, voice: active === "piper" ? piper : active === "system" ? system : selectedElevenVoiceId, speed, pitch, volume,
+  } satisfies VoiceProfile;
+  const current = config.tts.activeProvider === "piper"
+    ? "Piper · " + (config.tts.providers.piper.modelPath.split(/[\\/]/).pop()?.replace(/^pt_BR-|\.onnx$/gi, "").replaceAll("-", " ") || "Sem modelo")
+    : config.tts.activeProvider === "system" ? config.tts.providers.system.voice : "ElevenLabs";
+  async function save() {
+    setSaving(true);
+    try {
+      await onUpdate("tts.profile", draft);
+      setTestResult({ ok: true, message: "Voz salva para a partida." });
+    } catch { setTestResult({ ok: false, message: "Não foi possível salvar. Confira a voz selecionada." }); }
+    finally { setSaving(false); }
+  }
+
   const configured = !!config.tts.providers.elevenlabs.hasApiKey;
-  const selectedElevenVoiceId = config.tts.providers.elevenlabs.voiceId;
   const piperNeedsRepair = Boolean(
     startupState &&
-    startupState.activeTtsProvider === "piper" &&
+    active === "piper" &&
     (!startupState.piperBinaryInstalled || !startupState.piperModelConfigured || !startupState.piperModelExists)
   );
 
@@ -66,7 +105,7 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
     setTesting(true);
     setTestResult(null);
     try {
-      const result = (await window.ferroAPI.testTTS(active, "Boa! Você já tem três abates. O dragão nasce em trinta segundos.")) as { ok: boolean; error?: string };
+      const result = (await window.ferroAPI.testTTS(active, examples[example][1], draft)) as { ok: boolean; error?: string };
       setTestResult({
         ok: result.ok,
         message: result.ok ? "Voz tocada!" : friendlyTtsError(active, result.error),
@@ -81,14 +120,6 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
     const next = (await window.ferroAPI.getStartupState()) as StartupState;
     setStartupState(next);
     return next;
-  };
-
-  const maybeStartEngine = async (next: StartupState) => {
-    if (!next.engineAutoStartAllowed) return;
-    const engine = await window.ferroAPI.getEngineStatus() as { status?: string };
-    if (engine.status === "idle" || engine.status === "error") {
-      await window.ferroAPI.startEngine();
-    }
   };
 
   const loadElevenVoices = async (mode: "manual" | "auto") => {
@@ -118,7 +149,7 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
         );
         const hasSelected = voices.some((v) => v.id === selectedElevenVoiceId);
         if (!hasSelected) {
-          await onUpdate("tts.providers.elevenlabs.voiceId", voices[0].id);
+          setElevenVoice(voices[0].id);
         }
       }
     } catch {
@@ -150,22 +181,26 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
   }, []);
 
   return (
-    <section className="space-y-4">
+    <section className="voice-settings space-y-4">
       <h3
         className="text-lg font-semibold"
         style={{ fontFamily: "var(--font-display)", color: "var(--text-primary)" }}
       >
-        Voz
+        Voz da partida
       </h3>
+      <p className="text-sm text-slate-300">Voz salva · <strong className="text-teal-200">{current}</strong>{!config.coach.tacticalAlerts ? " · Avisos desligados" : config.coach.muted ? " · Som desligado em Mensagens" : ""}</p>
 
       {/* Provider selection */}
       <div className="grid grid-cols-3 gap-2">
         {PROVIDERS.map((p) => (
           <button
             key={p.id}
-            onClick={() => onUpdate("tts.activeProvider", p.id)}
+            aria-pressed={active === p.id}
+            disabled={testing || saving}
+            onClick={() => { choose(p.id); setTestResult(null); }}
             className="card-glass px-3 py-3 text-left"
             style={{
+              transition: "none",
               borderColor: active === p.id ? "var(--glow-purple)" : undefined,
               boxShadow: active === p.id ? "0 0 12px rgba(124, 91, 245, 0.12)" : undefined,
               cursor: "pointer",
@@ -194,37 +229,15 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
       </div>
 
       {/* Provider config */}
-      <div className="card-glass space-y-4 p-5">
+      <div className="voice-options card-glass space-y-4 p-5">
         {active === "piper" && (
           <>
-            <div
-              className="rounded-xl px-3 py-3 text-sm"
-              style={{
-                background: piperNeedsRepair ? "rgba(245, 166, 35, 0.12)" : "rgba(52, 211, 153, 0.08)",
-                border: `1px solid ${piperNeedsRepair ? "rgba(245, 166, 35, 0.25)" : "rgba(52, 211, 153, 0.18)"}`,
-                color: "var(--text-primary)",
-              }}
-            >
-              <p className="font-medium">
-                {piperNeedsRepair ? "Piper precisa de reparo" : "Piper pronto para uso"}
-              </p>
-              <p className="mt-1" style={{ color: "var(--text-secondary)" }}>
-                {!startupState
-                  ? "Verificando instalacao do Piper..."
-                  : !startupState.piperBinaryInstalled
-                    ? "O binario do Piper nao esta instalado. Baixe uma voz para reinstalar o motor e o modelo."
-                    : !startupState.piperModelConfigured
-                      ? "Nenhuma voz Piper esta configurada. Selecione uma voz instalada ou baixe uma nova."
-                      : !startupState.piperModelExists
-                        ? "A voz configurada nao foi encontrada no disco. Baixe novamente ou selecione outra voz."
-                        : "Binario instalado e voz configurada corretamente."}
-              </p>
-            </div>
+            {piperNeedsRepair && <p className="text-sm text-amber-200">Confira a instalação do Piper e selecione um modelo disponível.</p>}
             <VoiceSelector
               key={voiceKey}
               provider="piper"
-              value={config.tts.providers.piper.modelPath}
-              onChange={(v) => onUpdate("tts.providers.piper.modelPath", v)}
+              value={piper}
+              onChange={v => { setPiper(v); setTestResult(null); }}
             />
             <div>
               <button
@@ -289,8 +302,9 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
                             });
                             const result = await window.ferroAPI.installPiper(v.id) as { ok: boolean };
                             if (result.ok) {
-                              const next = await refreshStartupState();
-                              await maybeStartEngine(next);
+                              await refreshStartupState();
+                              const installed = await window.ferroAPI.listPiperVoices() as VoiceOption[];
+                              setPiper(installed.find(option => option.id.includes(v.file))?.id ?? "");
                             }
                           }}
                         >
@@ -349,8 +363,8 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
               </label>
               <select
                 className="select-field"
-                value={config.tts.providers.elevenlabs.voiceId}
-                onChange={(e) => onUpdate("tts.providers.elevenlabs.voiceId", e.target.value)}
+                value={selectedElevenVoiceId}
+                onChange={e => { setElevenVoice(e.target.value); setTestResult(null); }}
                 disabled={loadingElevenVoices || elevenVoices.length === 0}
               >
                 {elevenVoices.length === 0 && (
@@ -366,23 +380,47 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
           </>
         )}
 
-        {active === "system" && (
-          <VoiceSelector
-            provider="system"
-            value={config.tts.providers.system.voice}
-            onChange={(v) => onUpdate("tts.providers.system.voice", v)}
-          />
-        )}
+        {active === "system" && <VoiceSelector key="system" provider="system" value={system}
+          onChange={v => { setSystem(v); setTestResult(null); }}/>}
 
-        <div className="flex items-center gap-3">
-          <button className="btn-ghost text-sm" onClick={handleTest} disabled={testing}>
-            {testing ? "Testando..." : "Testar voz"}
-          </button>
-          {testResult && (
-            <span className="text-sm" style={{ color: testResult.ok ? "var(--accent-green)" : "var(--accent-red)" }}>
+        <div className="grid gap-5 sm:grid-cols-3">
+          {active !== "elevenlabs" && <>
+            <VoiceSlider name="Velocidade" label={speed.toFixed(1).replace(".", ",") + "×"} value={speed}
+              min={0.8} max={1.2} step={0.1} change={v => { setSpeed(v); setTestResult(null); }}/>
+            <VoiceSlider name="Tom" label={["Mais grave", "Grave", "Original", "Agudo", "Mais agudo"][pitch + 2]}
+              value={pitch} min={-2} max={2} step={1} change={v => { setPitch(v); setTestResult(null); }}/>
+          </>}
+          <VoiceSlider name="Volume" label={Math.round(volume * 100) + "%"} value={volume} min={0}
+            max={1} step={0.05} change={v => { setVolume(v); setTestResult(null); }}/>
+        </div>
+        {active !== "elevenlabs" && <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
+          <span>{volume === 0 ? "Som desligado. Os avisos aparecem em texto." : "A prévia não muda a voz da partida."}</span>
+          <button className="cursor-pointer text-teal-200 hover:underline" onClick={() => {
+            setSpeed(1); setPitch(0); setVolume(0.8); setTestResult(null);
+          }}>Restaurar ajustes</button>
+        </div>}
+        <div className="speech-sample rounded-xl bg-slate-950/35 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <strong className="text-xs uppercase tracking-widest text-teal-200">Prévia</strong>
+            <select className="select-field" style={{ width: "auto", padding: "6px 32px 6px 12px" }}
+              aria-label="Frase de teste" value={example} onChange={e => { setExample(Number(e.target.value)); setTestResult(null); }}>
+              {examples.map(([name], i) => <option value={i} key={name}>{name}</option>)}
+            </select>
+          </div>
+          <p className="my-3 text-sm text-slate-200">{examples[example][1]}</p>
+          {active === "elevenlabs" && <p className="mb-3 text-xs text-amber-200">O teste envia esta frase à ElevenLabs e pode consumir créditos.</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn-ghost" onClick={handleTest} disabled={testing || saving || (!draft.voice || !volume || (active === "elevenlabs" && !configured))}>
+              {testing ? "Reproduzindo…" : "Testar voz"}
+            </button>
+            <button className="btn-primary" style={{ padding: "10px 18px" }} onClick={save}
+              disabled={testing || saving || !draft.voice || (active === "elevenlabs" && !configured)}>
+              {saving ? "Salvando…" : "Usar na partida"}
+            </button>
+            {testResult && <span role="status" className="text-sm" style={{ color: testResult.ok ? "var(--accent-green)" : "var(--accent-red)" }}>
               {testResult.message}
-            </span>
-          )}
+            </span>}
+          </div>
         </div>
         {active === "elevenlabs" && testResult && !testResult.ok && (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>

@@ -104,8 +104,8 @@ export class LoopState implements LoopStateShape {
     this.lastMessageTimes.set(messageKey, gameTime);
   }
 
-  canSpeakGlobal(gameTime: number): boolean {
-    return gameTime - this.lastSpeakGameTime >= 12;
+  canSpeakGlobal(gameTime: number, gap = 12): boolean {
+    return gameTime - this.lastSpeakGameTime >= gap;
   }
 
   markGlobalSpeak(gameTime: number): void {

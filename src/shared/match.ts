@@ -24,14 +24,18 @@ export type Platform = keyof typeof platforms;
 export const regionNames = { americas: "Américas", europe: "Europa", asia: "Ásia", sea: "Sudeste Asiático" };
 
 export interface MatchResult {
+  matchId?: string;
+  gameMode?: string;
+  role?: string;
+  championId?: number;
   champion: string;
   kda: string;
   won: boolean;
   duration: number;
   playedAt: number;
-  opponents: { champion: string; kda: string }[];
+  opponents: { championId?: number; champion: string; kda: string }[];
 }
 
 export type HistoryResult =
-  | { ok: true; matches: MatchResult[] }
+  | { ok: true; matches: MatchResult[]; syncFailed?: boolean }
   | { ok: false; reason: "unavailable" | "key" | "invalid" | "missing" | "limit" | "network" | "busy" };

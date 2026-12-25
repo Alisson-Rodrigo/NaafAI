@@ -1,3 +1,5 @@
+import type { Personality, CommentaryState } from "./personality";
+import type { GoalSettings } from "./history";
 import type { CurrentMatch, Platform } from "./match";
 // ── Engine ──────────────────────────────────────────────
 
@@ -12,6 +14,8 @@ export interface EngineState {
   status: EngineStatus;
   gameDetected: boolean;
   alertsEnabled: boolean;
+  voiceMuted?: boolean;
+  commentary?: CommentaryState;
   currentMatch?: CurrentMatch;
   gameTime: number;
   activeChampion: string;
@@ -66,6 +70,7 @@ export interface MessageCategoryConfig {
 }
 
 export interface FerroConfig {
+  goals?: GoalSettings;
   credentialsLocked?: boolean;
   riot?: KeyField & { platform?: Platform };
   llm: {
@@ -79,6 +84,8 @@ export interface FerroConfig {
   tts: {
     activeProvider: TTSProviderType;
     volume: number;
+    speed?: number;
+    pitch?: number;
     providers: {
       piper: {
         executablePath: string;
@@ -93,7 +100,7 @@ export interface FerroConfig {
       };
     };
   };
-  coach: {
+  coach: Partial<Personality> & {
     tacticalAlerts?: boolean;
     messageMode: MessageMode;
   };
@@ -141,6 +148,8 @@ export interface StartupState {
 // ── Voice / Model selectors ────────────────────────────
 
 export interface VoiceOption {
+  locale?: string;
+  gender?: string;
   id: string;
   name: string;
   description?: string;

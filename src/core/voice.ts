@@ -1,13 +1,14 @@
-import { spawn } from "node:child_process";
+import { windowsAudio } from "./windows-audio";
+import { piperWorker } from "./audio-worker";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import https from "node:https";
 
 import say from "say";
 
 import { settings } from "./config";
-import type { SpeakResult } from "./types";
+import type { CoreSettings, SpeakResult } from "./types";
 
 const PHONETIC_MAP: Array<[RegExp, string]> = [
   [/\bmid\b/gi, "mídi"],
@@ -57,53 +58,17 @@ export function toPhonetic(text: string): string {
   return result;
 }
 
-function runProcess(command: string, args: string[], inputText = ""): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    // Set cwd to the directory of the command so DLLs are found
-    const cwd = path.dirname(command);
-    const spawnOpts: { stdio: ["pipe", "ignore", "pipe"]; cwd?: string } = { stdio: ["pipe", "ignore", "pipe"] };
-    if (cwd && cwd !== ".") spawnOpts.cwd = cwd;
-    const child = spawn(command, args, { ...spawnOpts, windowsHide: true, timeout: 30000 });
-
-    let stderr = "";
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-
-      reject(new Error(stderr || `${command} saiu com codigo ${code}`));
-    });
-
-    child.stdin.on("error", reject);
-    child.stdin.end(inputText, "utf8");
-  });
-}
-
-let playbackPromise = Promise.resolve();
-
-function playWavFile(filePath: string): Promise<number> {
-  const playback = playbackPromise.then(async () => {
+async function playWav(wav: Buffer) {
+  const dir = await mkdtemp(path.join(tmpdir(), "naafai-play-"));
+  const file = path.join(dir, "audio.wav");
+  try {
+    await writeFile(file, wav);
     const start = performance.now();
-    try {
-      await runProcess("powershell.exe", [
-        "-NoProfile", "-NonInteractive", "-Command",
-        "$ErrorActionPreference='Stop'; [Console]::InputEncoding = [Text.Encoding]::UTF8; $wav = New-Object System.Media.SoundPlayer; " +
-        "$wav.SoundLocation = [Console]::In.ReadToEnd(); $wav.Load(); $wav.PlaySync()"
-      ], filePath);
-      return Math.round(performance.now() - start);
-    } finally {
-      await unlink(filePath).catch(() => {});
-    }
-  });
-  // Propagate failure to this caller without breaking later playback.
-  playbackPromise = playback.then(() => {}, () => {});
-  return playback;
+    await windowsAudio({ file });
+    return Math.round(performance.now() - start);
+  } finally {
+    await rm(dir, { force: true, recursive: true }).catch(() => {});
+  }
 }
 
 const smallNumbers = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove",
@@ -143,45 +108,119 @@ export function piperConfigForCli(json: string): string | undefined {
   return JSON.stringify(config);
 }
 
-async function speakWithPiper(text: string): Promise<SpeakResult> {
-  const { piperModelPath, piperSpeaker, piperExecutable, ttsVolume } = settings;
+export type VoiceSettings = Pick<CoreSettings, "ttsProvider" | "ttsEnabled" | "ttsVolume" | "ttsVoice" |
+  "ttsSpeed" | "ttsPitch" | "piperModelPath" | "piperExecutable" | "piperSpeaker" | "elevenlabsApiKey" | "elevenlabsVoiceId">;
+
+function pitchFactor(cfg: VoiceSettings) {
+  return 2 ** ((cfg.ttsPitch ?? 0) / 12);
+}
+
+// Local synthesizers sometimes append almost a second of silence per sentence.
+// Only trim quiet spans of mono PCM. Leave other formats and metadata untouched.
+export function shortenPauses(wav: Buffer): Buffer {
+  if (wav.length < 44 || wav.toString("ascii", 8, 16) !== "WAVEfmt " || wav.readUInt16LE(20) !== 1 ||
+      wav.readUInt16LE(22) !== 1 || wav.readUInt16LE(34) !== 16) return wav;
+  const start = wav.indexOf("data", 36) + 8;
+  if (start < 44 || start > wav.length || start + wav.readUInt32LE(start - 4) !== wav.length) return wav;
+  const rate = wav.readUInt32LE(24);
+  const edge = Math.round(rate * 0.08) * 2;
+  const pause = Math.round(rate * 0.16) * 2;
+  const parts: Buffer[] = [];
+  let cursor = 0;
+  let quiet = start;
+  for (let i = start; i + 1 < wav.length; i += 2) {
+    if (Math.abs(wav.readInt16LE(i)) < 40) continue;
+    if (quiet === start && i - quiet > edge) {
+      parts.push(wav.subarray(0, start));
+      cursor = i - edge;
+    } else if (i - quiet > 2 * pause) {
+      parts.push(wav.subarray(cursor, quiet + pause));
+      cursor = i - pause;
+    }
+    quiet = i + 2;
+  }
+  if (quiet === start) throw new Error("A voz gerou silêncio.");
+  if (!cursor && quiet + edge >= wav.length) return wav;
+  parts.push(wav.subarray(cursor, quiet + edge));
+  const result = Buffer.concat(parts);
+  result.writeUInt32LE(result.length - 8, 4);
+  result.writeUInt32LE(result.length - start, start - 4);
+  return result;
+}
+
+// PCM pitch shift by up to two semitones. Compensate the duration in the synthesizer.
+export function tuneWav(wav: Buffer, factor: number) {
+  if (factor === 1) return wav;
+  if (wav.length < 44 || wav.toString("ascii", 8, 16) !== "WAVEfmt " || wav.readUInt16LE(20) !== 1) {
+    throw new Error("Formato de áudio inválido.");
+  }
+  const result = Buffer.from(wav);
+  const rate = Math.round(wav.readUInt32LE(24) * factor);
+  result.writeUInt32LE(rate, 24);
+  result.writeUInt32LE(rate * wav.readUInt16LE(32), 28);
+  return result;
+}
+
+async function generatePiper(text: string, cfg: VoiceSettings, file: string) {
+  const { piperModelPath, piperSpeaker, piperExecutable } = cfg;
   if (!piperModelPath) throw new Error("Modelo do Piper não configurado.");
   const config = piperConfigForCli(await readFile(piperModelPath + ".json", "utf8"));
+  const args = ["--model", piperModelPath, "--json-input", "--output_dir", tmpdir()];
+  const tuned = /pt_BR-(faber|jeff)-medium\.onnx$/i.test(piperModelPath);
+  if (tuned) args.push("--noise_scale", "0.55", "--noise_w", "0.38");
+  if (tuned || cfg.ttsSpeed !== 1 || cfg.ttsPitch) {
+    args.push("--length_scale", ((tuned ? 1.06 : 1) * pitchFactor(cfg) / (cfg.ttsSpeed ?? 1)).toFixed(4));
+  }
+  if (piperSpeaker >= 0) args.push("--speaker", String(piperSpeaker));
+  const key = JSON.stringify([piperExecutable, args, config]);
+  if (config) {
+    const configFile = file + ".json";
+    await writeFile(configFile, config, "utf8");
+    args.push("--config", configFile);
+  }
+  const result = await piperWorker.request(key, piperExecutable, args,
+    { text, output_file: file }, path.dirname(piperExecutable));
+  if (result !== file) throw new Error("O Piper não confirmou o arquivo de áudio.");
+}
+
+export async function renderLocalVoice(text: string, cfg: VoiceSettings): Promise<Buffer> {
   const dir = await mkdtemp(path.join(tmpdir(), "naafai-voice-"));
-  const tempFile = path.join(dir, "voice.wav");
+  const file = path.join(dir, "speech.wav");
+  const factor = pitchFactor(cfg);
+  const phrase = spokenPortuguese(toPhonetic(text)).replace(/[\r\n]+/g, " ");
   try {
-    const args = ["--model", piperModelPath, "--output_file", tempFile];
-    if (/pt_BR-(faber|jeff)-medium\.onnx$/i.test(piperModelPath)) {
-      args.push("--length_scale", "1.06", "--noise_scale", "0.55", "--noise_w", "0.38");
+    if (cfg.ttsProvider === "piper") {
+      await generatePiper(phrase, cfg, file);
+    } else {
+      if (!cfg.ttsVoice) throw new Error("Escolha uma voz do Windows.");
+      await windowsAudio({
+        file, text: phrase.replace(/\babates?\b/gi, word => word.length === 6 ? "abátes" : "abáte"),
+        voice: cfg.ttsVoice, volume: 100,
+        rate: Math.round(Math.log((cfg.ttsSpeed ?? 1) / factor) / Math.log(1.1)),
+      });
     }
-    if (config) {
-      const configFile = path.join(dir, "voice.json");
-      await writeFile(configFile, config, "utf8");
-      args.push("--config", configFile);
-    }
-    if (piperSpeaker >= 0) args.push("--speaker", String(piperSpeaker));
-    const start = performance.now();
-    await runProcess(piperExecutable, args, spokenPortuguese(text));
-    const generateMs = Math.round(performance.now() - start);
-    if (ttsVolume < 0.99) {
-      await writeFile(tempFile, scaleWavVolume(await readFile(tempFile), ttsVolume));
-    }
-    const playMs = await playWavFile(tempFile);
-    return { generateMs, playMs, provider: "piper" };
+    const audio = tuneWav(shortenPauses(await readFile(file)), factor);
+    return scaleWavVolume(audio, cfg.ttsVolume);
   } finally {
     await rm(dir, { force: true, recursive: true }).catch(() => {});
   }
 }
 
-async function speakWithSay(text: string): Promise<SpeakResult> {
+async function speakLocal(text: string, cfg: VoiceSettings): Promise<SpeakResult> {
   const start = performance.now();
-  await new Promise<void>((resolve, reject) => {
-    say.speak(text, settings.ttsVoice, 1.0, error => {
-      if (error) reject(new Error("Falha na voz do sistema."));
-      else resolve();
+  if (cfg.ttsProvider === "say" && process.platform !== "win32") {
+    await new Promise<void>((resolve, reject) => {
+      say.speak(toPhonetic(text), cfg.ttsVoice, cfg.ttsSpeed ?? 1, error => {
+        if (error) reject(new Error("Falha na voz do sistema."));
+        else resolve();
+      });
     });
-  });
-  return { generateMs: 0, playMs: Math.round(performance.now() - start), provider: "say" };
+    return { generateMs: 0, playMs: Math.round(performance.now() - start), provider: "say" };
+  }
+  const wav = await renderLocalVoice(text, cfg);
+  const generateMs = Math.round(performance.now() - start);
+  const playMs = await playWav(wav);
+  return { generateMs, playMs, provider: cfg.ttsProvider };
 }
 
 function pcmToWavBuffer(pcmBuffer: Buffer, sampleRate = 16000, channels = 1, bitsPerSample = 16): Buffer {
@@ -206,13 +245,13 @@ function pcmToWavBuffer(pcmBuffer: Buffer, sampleRate = 16000, channels = 1, bit
   return Buffer.concat([header, pcmBuffer]);
 }
 
-function elevenLabsSynthesizePcm(text: string): Promise<Buffer> {
+function elevenLabsSynthesizePcm(text: string, cfg: VoiceSettings): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
-    if (!settings.elevenlabsApiKey) {
+    if (!cfg.elevenlabsApiKey) {
       reject(new Error("ELEVENLABS_API_KEY nao configurada."));
       return;
     }
-    if (!settings.elevenlabsVoiceId) {
+    if (!cfg.elevenlabsVoiceId) {
       reject(new Error("ELEVENLABS_VOICE_ID nao configurada."));
       return;
     }
@@ -222,7 +261,7 @@ function elevenLabsSynthesizePcm(text: string): Promise<Buffer> {
       model_id: "eleven_multilingual_v2",
     });
 
-    const requestUrl = new URL(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(settings.elevenlabsVoiceId)}`);
+    const requestUrl = new URL(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(cfg.elevenlabsVoiceId)}`);
     requestUrl.searchParams.set("output_format", "pcm_16000");
 
     const req = https.request(
@@ -230,7 +269,7 @@ function elevenLabsSynthesizePcm(text: string): Promise<Buffer> {
       {
         method: "POST",
         headers: {
-          "xi-api-key": settings.elevenlabsApiKey,
+          "xi-api-key": cfg.elevenlabsApiKey,
           Accept: "application/octet-stream",
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body),
@@ -257,24 +296,23 @@ function elevenLabsSynthesizePcm(text: string): Promise<Buffer> {
   });
 }
 
-async function speakWithElevenLabs(text: string): Promise<SpeakResult> {
+async function speakWithElevenLabs(text: string, cfg: VoiceSettings): Promise<SpeakResult> {
   const generateStart = performance.now();
-  const pcm = await elevenLabsSynthesizePcm(text);
+  const pcm = await elevenLabsSynthesizePcm(text, cfg);
   const wavBuffer = pcmToWavBuffer(pcm, 16000);
-  const tempFile = path.join(tmpdir(), `naafai-elevenlabs-${Date.now()}.wav`);
-
-  const finalWav = settings.ttsVolume < 0.99 ? scaleWavVolume(wavBuffer, settings.ttsVolume) : wavBuffer;
-  await writeFile(tempFile, finalWav);
+  const finalWav = scaleWavVolume(wavBuffer, cfg.ttsVolume);
   const generateMs = Math.round(performance.now() - generateStart);
 
-  const playMs = await playWavFile(tempFile);
+  const playMs = await playWav(finalWav);
   return { generateMs, playMs, provider: "elevenlabs" };
 }
 
 export function scaleWavVolume(wavBuffer: Buffer, volume: number): Buffer {
   if (volume >= 0.99) return wavBuffer;
   const result = Buffer.from(wavBuffer);
-  for (let i = 44; i < result.length - 1; i += 2) {
+  const start = result.indexOf("data", 36) + 8;
+  if (start < 44) throw new Error("Arquivo de áudio inválido.");
+  for (let i = start; i < result.length - 1; i += 2) {
     const sample = result.readInt16LE(i);
     const scaled = Math.round(sample * volume);
     const clamped = Math.max(-32768, Math.min(32767, scaled));
@@ -283,34 +321,20 @@ export function scaleWavVolume(wavBuffer: Buffer, volume: number): Buffer {
   return result;
 }
 
-export async function speak(text: string): Promise<SpeakResult> {
-  if (!settings.ttsEnabled) {
-    console.log(`[TTS disabled] ${text}`);
+export async function speak(text: string, options: VoiceSettings = settings): Promise<SpeakResult> {
+  const cfg = { ...options };
+  if (!cfg.ttsEnabled || cfg.ttsVolume === 0) {
     return { generateMs: 0, playMs: 0, provider: "disabled" };
   }
-
-  const phonetic = toPhonetic(text);
-  const provider = settings.ttsProvider.toLowerCase();
-
-  if (provider === "piper") {
-    return await speakWithPiper(phonetic);
-  }
-
-  if (provider === "say") {
-    return await speakWithSay(phonetic);
-  }
-
-  if (provider === "elevenlabs") {
-    return await speakWithElevenLabs(phonetic);
-  }
-
+  const provider = cfg.ttsProvider.toLowerCase();
+  if (provider === "piper" || provider === "say") return speakLocal(text, { ...cfg, ttsProvider: provider });
+  if (provider === "elevenlabs") return speakWithElevenLabs(toPhonetic(text), cfg);
   if (provider === "auto") {
     try {
-      return await speakWithPiper(phonetic);
+      return await speakLocal(text, { ...cfg, ttsProvider: "piper" });
     } catch {
-      return await speakWithSay(phonetic);
+      return speakLocal(text, { ...cfg, ttsProvider: "say" });
     }
   }
-
-  throw new Error(`TTS_PROVIDER invalido: ${settings.ttsProvider}`);
+  throw new Error("Provedor de voz inválido.");
 }

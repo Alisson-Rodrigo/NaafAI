@@ -9,6 +9,7 @@ export const IPC = {
   ENGINE_START: "engine:start",
   ENGINE_STOP: "engine:stop",
   ENGINE_STATUS: "engine:status",
+  ENGINE_COMMENTARY: "engine:commentary",
   ENGINE_EVENT: "engine:event",
 
   // Logs
@@ -16,6 +17,10 @@ export const IPC = {
   ELEVENLABS_USAGE_GET: "elevenlabs:usage:get",
   LOGS_ENTRY: "logs:entry",
   LOGS_CLEAR: "logs:clear",
+
+  DRAFT_READ: "draft:read",
+  DRAFT_CLOSE: "draft:close",
+  DRAFT_APPLY: "draft:apply",
 
   // Match Analysis
   MATCH_LIST: "match:list",

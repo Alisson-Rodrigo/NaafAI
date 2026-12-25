@@ -298,3 +298,20 @@ body {
 .source-credit { color: #a4bace; font-size: 12px; }
 .source-credit:hover { color: #e8ffff; text-decoration: underline; }
 .shell-credit { text-align: center; padding: 6px; border-top: 1px solid var(--border-subtle); }
+
+.speech-sample {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 24px;
+}
+.speech-sample > div:first-child { justify-content: flex-start; }
+.speech-sample > p { grid-column: 1; margin-bottom: 0; }
+.speech-sample > div:last-child { grid-column: 2; grid-row: 1 / span 2; max-width: 280px; }
+@media (max-height: 650px) {
+  .voice-settings > :not(:last-child), .voice-options > :not(:last-child) { margin-block-end: 8px; }
+  .voice-settings .voice-options, .voice-settings .speech-sample { padding-block: 10px; }
+  .voice-settings .speech-sample p { margin-block: 6px; }
+  .voice-settings .card-glass[aria-pressed] { padding-block: 7px; }
+  .voice-settings input[type="range"] { margin-top: 4px; }
+}

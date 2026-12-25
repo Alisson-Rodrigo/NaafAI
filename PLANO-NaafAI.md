@@ -2,11 +2,11 @@
 
 **Objetivo** — Criar um coach pessoal de League of Legends para Windows, em português, aproveitando o F.E.R.R.O. O primeiro resultado útil será abrir uma partida de teste, acompanhar os próprios números e revisar o desempenho no fim, sem serviço pago obrigatório.
 
-**Situação atual** — A fase 2 passou nas verificações automáticas e na simulação da interface no Windows. A validação dos serviços reais e da proteção nativa do Windows continua pendente.
+**Situação atual** — A fase 5.1 passou nas verificações automáticas e na simulação da interface no Windows. A síntese local foi conferida com três vozes. A validação dos serviços reais e da proteção nativa do Windows continua pendente.
 
 ## 1. O que já temos
 
-A pasta com `package.json` é a raiz do aplicativo. O [guia de abertura](COMECE-AQUI.md) descreve como continuar pelo Codex. Os cinco módulos já estão presentes em `src/core/extra/` e dois deles já alimentam o histórico pós-jogo.
+A pasta com `package.json` é a raiz do aplicativo. O [guia de abertura](COMECE-AQUI.md) descreve como continuar pelo Codex. Os cinco módulos já estão presentes em `src/core/extra/` e alimentam o histórico, as metas e a seleção.
 
 | Parte | O que existe | O que falta |
 | --- | --- | --- |
@@ -14,8 +14,8 @@ A pasta com `package.json` é a raiz do aplicativo. O [guia de abertura](COMECE-
 | `riot-api.ts` | Resolve a conta, consulta o histórico e respeita a espera indicada no erro 429 | Validar as respostas reais |
 | `scouting.ts` | Resumo de partidas concluídas por ID | Conferir a disponibilidade de dados no pós-jogo real |
 | `lcu.ts` | Lê o arquivo de conexão do cliente do LoL e realiza pedidos locais | Conferir a conexão com o cliente aberto no Windows |
-| `draft.ts` | Ordena opções de escolha e banimento | Fornecer o histórico do jogador e excluir campeões indisponíveis das duas listas |
-| `goals.ts` | Avalia mortes, tropas por minuto e sequência de derrotas | Conectar a resultados válidos e permitir ajustes por função |
+| `draft.ts` | Ordena opções de escolha e banimento | Validar as opções com o cliente aberto |
+| `goals.ts` | Avalia mortes, tropas por minuto e sequência de derrotas | Conferir a sequência com resultados reais da Riot |
 | `tests/extra.test.ts` | Três casos de teste com dados simulados | Ampliar a cobertura de limites, erros e privacidade |
 
 Os cinco módulos ficam em `src/core/extra/`. O arquivo `AGENTS.md` define seis fases. A fase 0 separa a instalação das mudanças funcionais. As fases 1 a 6 mantêm a numeração do kit.
@@ -86,24 +86,40 @@ O ajuste de pronúncia do Piper usa números por extenso e ritmo mais pausado co
 
 ### Fase 3 · Seleção
 
-- [ ] Começar com o cliente local do LoL (LCU) em modo de leitura. Mostrar a seleção e as indisponibilidades visíveis. Se o cliente fechar, interromper a leitura e mostrar o estado desconectado.
-- [ ] Alimentar `draft.ts` com uma amostra do próprio histórico obtida na fase 2. Mostrar até três opções de escolha, número de partidas e motivo. Para banimentos, usar confrontos com ao menos três jogos. Sem amostra, explicar o que falta. Usar o Data Dragon para nomes e ícones dos campeões em português, com texto de reserva se a consulta falhar.
-- [ ] Separar a prévia das runas da aplicação. Validar a integração e informar à Riot, pelo Portal do Desenvolvedor, as rotas utilizadas e a finalidade de cada uma. Só enviar uma alteração após clique explícito, com proteção contra clique duplicado e resposta de sucesso ou falha. Nunca automatizar escolhas ou banimentos.
+- [x] A aba Seleção consulta o cliente local enquanto estiver aberta. Exibe a fase e os campeões visíveis sem expor identidades. Ao fechar o cliente, a tela interrompe a consulta e oferece reconexão manual.
+- [x] `src/core/extra/draft.ts` compara até três opções para escolha e banimento. Exclui campeões indisponíveis das duas listas. Para banir, exige pelo menos três confrontos e mais derrotas que vitórias. O histórico mantém até 20 resultados distintos na memória da execução, vinculados à conta e ao servidor. Os nomes e ícones vêm do Data Dragon em português.
+- [x] `src/main/services/selection-data.ts` e `selection.ts` recuperam as runas da própria conta e campeão, conferem novamente a sessão e aceitam uma confirmação por prévia. `src/renderer/pages/Selection.tsx` separa revisão, cancelamento e criação. As rotas ficam no processo principal e os canais em `src/shared/` e `src/preload/`.
+- [ ] Comunicar as [rotas e finalidades](INTEGRACAO-RIOT.md) à Riot. Validar a leitura e a criação de página em uma seleção real.
 
-**Aceite** — Seleção incompleta, jogador oculto, campeão já escolhido, histórico vazio e cliente fechado. Conferir com dados simulados que navegar pela tela envia zero alterações e que confirmar uma vez envia no máximo uma.
+**Validação** — Windows, Node.js 24.24.0, TypeScript e build aprovados. A suíte registrou 233 testes aprovados em 25 arquivos e um teste de Linux ignorado. Os testes em `tests/selection.test.ts`, `tests/riot-history.test.ts` e `tests/credentials.test.ts` cobrem amostra vazia, identidades ocultas, indisponibilidades, desconexão, troca de sessão e confirmação duplicada. A interface compilada com cliente simulado fez zero escritas durante navegação e cancelamento e uma única solicitação com confirmação dupla. A leitura do catálogo público e a extração de seis runas e três fragmentos de um registro local foram conferidas. Nenhuma alteração foi enviada ao cliente real.
 
 ### Fase 4 · Histórico, metas e evolução
 
-- [ ] Aproveitar as sessões locais em JSONL. O analisador em `src/core/match-analyzer.ts` já lista e lê sessões. Em `src/main/ipc/handlers.ts`, `MATCH_LAST` usa essa lógica, mas `MATCH_LIST` e `MATCH_GET` ainda devolvem resultados vazios. Ligar esses dois canais antes de decidir sobre SQLite.
-- [ ] Associar a sessão ao resultado oficial quando disponível, evitar partidas duplicadas e sinalizar resultados desconhecidos. Uma sessão corrompida não pode esconder as demais.
-- [ ] Começar com as metas do kit de até 4 mortes e pelo menos 7 tropas por minuto, ajustáveis por função. Oferecer pausa após 3 derrotas consecutivas confirmadas. Tratar o aviso como sugestão, sem diagnosticar o estado emocional do jogador.
+- [x] `src/core/match-analyzer.ts` recupera o último quadro válido por arquivo JSONL, inclusive em registros antigos sem índice do jogador. Os canais `MATCH_LIST`, `MATCH_GET` e `MATCH_LAST` em `src/main/ipc/handlers.ts` disponibilizam as sessões após a partida.
+- [x] `src/main/services/match-history.ts` agrupa trechos e cópias. O vencedor depende de GameEnd ou de uma confirmação da consulta manual à Riot. A associação exige a conta, o campeão, o modo quando disponível, horários e duração compatíveis, com tolerância de 90 segundos e correspondência única. O arquivo de confirmações guarda referências de sessão e partida, horário, função e resultado.
+- [x] `src/renderer/pages/History.tsx` separa partidas e treinos e mostra a evolução de até dez sessões do filtro. As metas de `src/core/extra/goals.ts` podem ser ajustadas por função. Histórico e Partida atual oferecem uma pausa após três derrotas consecutivas confirmadas da mesma conta.
+- [ ] Validar a associação com uma partida normal e uma consulta real à Riot no Windows.
+
+**Validação** — Windows e Node.js 24.24.0. Tipos e build aprovados, 251 testes passaram em 26 arquivos e um teste de Linux foi ignorado. Os testes em `tests/match-history.test.ts` e `tests/credentials.test.ts` incluem limites, arquivos incompletos, cópias, sequência de resultados, metas, bloqueio durante partida e consulta simulada. A leitura local encontrou cinco arquivos de treino e quatro sessões distintas. A interface compilada foi conferida em 1084 × 711 e 884 × 561 com IPC simulado, incluindo navegação, edição, cancelamento e sugestão de pausa.
 
 **Aceite** — 4 mortes e 140 tropas em 20 minutos cumprem as duas metas. Com 139 tropas, apenas a meta de mortes é cumprida. Duração zero não gera valor infinito. Treino, resultado desconhecido e partida duplicada não contam como derrota. Uma vitória interrompe a sequência.
 
 ### Fase 5 · Personalidade e voz
 
-- [ ] Aproveitar o sistema de mensagens, perfis de tom e opções de voz já presentes. Tryhard usa frases curtas. For Fun inclui a opção “Dicas e Fofoca”. Permitir frequência, volume e silêncio.
-- [ ] Oferecer uma voz feminina em português do Brasil quando disponível, com prévia. Priorizar voz local e indicar claramente quando um provedor externo for necessário.
+#### Fase 5.1 · Voz e clareza
+
+- [x] A tela de voz lista as vozes femininas pt-BR disponíveis no Windows e permite comparar uma mesma frase no Windows, Piper e ElevenLabs. A consulta da ElevenLabs é manual e pode gerar cobrança.
+- [x] Velocidade e tom locais, volume para os três provedores e confirmação explícita em **Usar na partida**. O perfil é salvo de uma vez e a prévia não altera as configurações da partida.
+- [x] `src/core/voice.ts`, `windows-audio.ts` e `audio-worker.ts` normalizam a pronúncia, encurtam pausas prolongadas e reutilizam os processos de áudio por até 90 segundos de inatividade. `src/main/services/engine.ts` publica o texto antes da reprodução. Silenciar não chama o sintetizador.
+- [x] `src/main/ipc/handlers.ts`, `src/shared/voice.ts`, o preload e os componentes de voz em `src/renderer/components/settings/` validam e aplicam os ajustes. O sucesso de uma prévia não ativa os avisos táticos.
+- [ ] Conferir a clareza no fone durante um treino, com o áudio do jogo. A qualidade de uma voz depende do modelo instalado. A ElevenLabs foi simulada.
+
+**Validação** — Windows, Node.js 24.24.0, tipos e build aprovados. Em 27 arquivos, 263 testes passaram e um teste exclusivo de Linux foi ignorado. A interface compilada com IPC simulado foi conferida em 1084 × 711 e 884 × 561. Duas prévias produziram zero gravações de configuração e o botão de confirmação produziu uma. A síntese real gerou WAVs com Microsoft Maria Desktop, Faber e Jeff. Com os processos já carregados, o tempo de geração da frase de abate e objetivo foi de 39 a 49 ms para Maria, 430 a 485 ms para Faber e 523 ms para Jeff em uma execução local. São medidas de síntese, sem espera pela próxima leitura do jogo ou pelo dispositivo de áudio.
+
+#### Próximas etapas da fase 5
+
+- [ ] 5.2 · Personalidade, incluindo Tryhard, For Fun e a opção Dicas e Fofoca.
+- [ ] 5.3 · Frequência, variedade e reações a eventos da partida.
 
 **Aceite** — O perfil persiste após reiniciar. A falta de uma voz compatível mantém o texto acessível. Alterar o perfil não reativa avisos desligados.
 

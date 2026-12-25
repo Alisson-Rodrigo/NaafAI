@@ -142,7 +142,8 @@ it("reports a failed greeting without stopping match tracking or logging raw err
   const events: unknown[] = [];
   engine.on("event", event => events.push(event));
   await tick(frame(5));
-  expect(engine.engineState).toMatchObject({ gameDetected: true, ttsStatus: "error", lastMessage: "" });
+  expect(engine.engineState).toMatchObject({ gameDetected: true, ttsStatus: "error", lastMessage: expect.any(String) });
+  expect(engine.engineState.lastMessage.length).toBeGreaterThan(0);
   expect(events).toContainEqual(expect.objectContaining({ type: "tts_error" }));
   expect(JSON.stringify(events)).not.toContain("private-detail");
   expect(await tick(frame(15))).toMatchObject({ phase: "live" });
@@ -224,4 +225,14 @@ it("compares a minute of CS and discards comparisons across a reset or a long in
   expect(pace.read(60, 30)).toBe(20);
   expect(pace.read(105, 32)).toBeUndefined();
   expect(pace.read(2, 0)).toBeUndefined();
+});
+
+it("keeps coaching in text when muted without starting synthesis", async () => {
+  config.coach.tacticalAlerts = true;
+  config.tts.volume = 0;
+  engine.syncConfig();
+  await tick(frame(4));
+  expect(engine.engineState.lastMessage.length).toBeGreaterThan(0);
+  expect(engine.engineState).toMatchObject({ voiceMuted: true, ttsStatus: "idle", alertsEnabled: true });
+  expect(speak).not.toHaveBeenCalled();
 });

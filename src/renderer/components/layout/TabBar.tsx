@@ -7,8 +7,10 @@ interface Props {
 
 const tabs: { id: TabId; label: string }[] = [
   { id: "dashboard", label: "Início" },
+  { id: "selection", label: "Seleção" },
   { id: "current", label: "Partida atual" },
   { id: "match", label: "Última Partida" },
+  { id: "history", label: "Histórico" },
   { id: "messages", label: "Mensagens" },
   { id: "settings", label: "Configurações" },
 ];
@@ -23,7 +25,7 @@ export default function TabBar({ activeTab, onTabChange }: Props) {
             key={tab.id}
             aria-current={active ? "page" : undefined}
             onClick={() => onTabChange(tab.id)}
-            className="relative whitespace-nowrap px-2 lg:px-4 py-2 text-sm font-medium transition-colors"
+            className="relative whitespace-nowrap px-1.5 lg:px-3 py-2 text-xs lg:text-sm font-medium transition-colors"
             style={{
               fontFamily: "var(--font-body)",
               color: active ? "var(--text-primary)" : "var(--text-muted)",

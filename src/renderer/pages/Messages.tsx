@@ -1,3 +1,4 @@
+import PersonalityPanel from "../components/settings/PersonalityPanel";
 import { useEffect, useState } from "react";
 import type {
   ElevenLabsUsageSummary,
@@ -48,17 +49,17 @@ const CATEGORY_DEFINITIONS: MessageCategoryDefinition[] = [
   { id: "torre", label: "Torres inimigas", desc: "Avisa quando uma torre inimiga cai." },
   { id: "torrePerdida", label: "Torres perdidas", desc: "Avisa quando sua equipe perde torre." },
   { id: "morteJogador", label: "Mortes", desc: "Alerta quando você morre." },
-  { id: "morteStreak", label: "Sequência de mortes", desc: "Detecta sequência de mortes para frear tilt." },
+  { id: "morteStreak", label: "Sequência de mortes", desc: "Acompanha o total de mortes na partida." },
   { id: "itemFechado", label: "Itens", desc: "Informa item importante concluído." },
-  { id: "inimigoItem", label: "Itens inimigos", desc: "Inimigo comprou item perigoso ou de counter." },
+  { id: "inimigoItem", label: "Itens inimigos", desc: "Somente em exemplos e análise fora da partida." },
   { id: "powerspike", label: "Powerspike", desc: "Pico de poder detectado." },
   { id: "mapa", label: "Mapa e ritmo", desc: "Visão e evolução do placar de tropas no último minuto." },
-  { id: "inimigoFed", label: "Inimigo fed", desc: "Inimigo alimentado e perigoso." },
-  { id: "inimigoBuild", label: "Build inimiga", desc: "Inimigo acelerou a build." },
+  { id: "inimigoFed", label: "Inimigo fed", desc: "Somente em exemplos e análise fora da partida." },
+  { id: "inimigoBuild", label: "Build inimiga", desc: "Somente em exemplos e análise fora da partida." },
   { id: "ouroParado", label: "Ouro parado", desc: "Ouro acumulado sem gastar." },
   { id: "levelUp", label: "Level up", desc: "Nível 6, 11 ou 16 atingido." },
   { id: "inibidor", label: "Inibidor", desc: "Inibidor destruído." },
-  { id: "generico", label: "Placar e partida", desc: "Abates, assistências, retorno à partida e resultado final." },
+  { id: "generico", label: "Placar e partida", desc: "Abates, assistências, retorno e comentários. O intervalo vale separadamente para cada evento." },
 ];
 
 const CATEGORY_MAP = Object.fromEntries(
@@ -92,7 +93,7 @@ const MESSAGE_GROUPS: MessageGroupDefinition[] = [
   },
 ];
 
-const ADJUSTABLE_CATEGORIES = new Set<MessageCategoryId>(["objetivo", "mapa"]);
+const ADJUSTABLE_CATEGORIES = new Set<MessageCategoryId>(["objetivo", "mapa", "generico", "morteJogador", "morteStreak", "ouroParado", "levelUp", "itemFechado", "torre", "torrePerdida", "inibidor", "powerspike"]);
 
 const DEFAULT_MESSAGE_CONFIG: Record<MessageCategoryId, MessageCategoryConfig> = {
   objetivo: { enabled: true, cooldownSeconds: 15 },
@@ -314,6 +315,7 @@ export function MessagesContent({
 
   return (
     <div className="space-y-8">
+      <PersonalityPanel config={config}/>
       <section className="card-glass relative overflow-hidden px-6 py-6">
         <div
           className="glow-orb glow-orb-blue"
@@ -655,6 +657,7 @@ function MessageGroupCard({
               <button
                 type="button"
                 role="switch"
+                aria-label={category.label}
                 aria-checked={config.enabled}
                 onClick={() => onToggle(categoryId)}
                 className="toggle-track"
@@ -689,6 +692,7 @@ function MessageGroupCard({
                   config.enabled ? (
                     <label className="flex items-center gap-2">
                       <input
+                        aria-label={"Intervalo de " + category.label}
                         type="number"
                         min={5}
                         max={600}

@@ -1,3 +1,6 @@
+import type { VoiceProfile } from "../shared/voice";
+import type { LocalHistory } from "../shared/history";
+import type { DraftState, RuneResult } from "../shared/selection";
 import type { EngineState } from "../shared/types";
 import type { HistoryResult } from "../shared/match";
 import { contextBridge, ipcRenderer } from "electron";
@@ -19,6 +22,7 @@ const api = {
   onConfigChanged: (cb: (data: unknown) => void) => sub(IPC.CONFIG_CHANGED, cb),
 
   // Engine
+  setMatchCommentary: (enabled: boolean): Promise<boolean> => ipcRenderer.invoke(IPC.ENGINE_COMMENTARY, enabled),
   startEngine: () => ipcRenderer.invoke(IPC.ENGINE_START),
   stopEngine: () => ipcRenderer.invoke(IPC.ENGINE_STOP),
   getEngineStatus: (): Promise<EngineState> => ipcRenderer.invoke(IPC.ENGINE_STATUS),
@@ -30,9 +34,13 @@ const api = {
   onLogEntry: (cb: (entry: unknown) => void) => sub(IPC.LOGS_ENTRY, cb),
   clearLogs: () => ipcRenderer.invoke(IPC.LOGS_CLEAR),
 
+  getSelection: (): Promise<DraftState> => ipcRenderer.invoke(IPC.DRAFT_READ),
+  closeSelection: (): Promise<void> => ipcRenderer.invoke(IPC.DRAFT_CLOSE),
+  applyRunePage: (ticket: string): Promise<RuneResult> => ipcRenderer.invoke(IPC.DRAFT_APPLY, ticket),
+
   // Match
-  listSessions: () => ipcRenderer.invoke(IPC.MATCH_LIST),
-  getSession: (sessionId: string) => ipcRenderer.invoke(IPC.MATCH_GET, sessionId),
+  listSessions: (): Promise<LocalHistory | null> => ipcRenderer.invoke(IPC.MATCH_LIST),
+  getSession: (sessionId: string): Promise<unknown> => ipcRenderer.invoke(IPC.MATCH_GET, sessionId),
   getRiotHistory: (): Promise<HistoryResult> => ipcRenderer.invoke(IPC.RIOT_HISTORY),
   getLastMatch: () => ipcRenderer.invoke(IPC.MATCH_LAST),
 
@@ -42,7 +50,7 @@ const api = {
   listSystemVoices: () => ipcRenderer.invoke(IPC.VOICES_LIST_SYSTEM),
 
   // TTS / LLM
-  testTTS: (provider: string, text: string) => ipcRenderer.invoke(IPC.TTS_TEST, provider, text),
+  testTTS: (provider: string, text: string, draft?: VoiceProfile) => ipcRenderer.invoke(IPC.TTS_TEST, provider, text, draft),
   testLLM: (provider: string) => ipcRenderer.invoke(IPC.LLM_TEST, provider),
   testLLMCoaching: () => ipcRenderer.invoke(IPC.LLM_TEST_COACHING),
 

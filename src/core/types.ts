@@ -23,6 +23,8 @@ export interface CoreSettings {
   ttsEnabled: boolean;
   ttsProvider: string;
   ttsVolume: number;
+  ttsSpeed?: number;
+  ttsPitch?: number;
   ttsVoice?: string;
   piperExecutable: string;
   piperModelPath: string;
@@ -216,7 +218,7 @@ export interface LoopStateShape {
   drainPendingTriggers(): string[];
   canRepeatMessage(messageKey: string, gameTime: number, cooldownSeconds: number): boolean;
   markMessageSpoken(messageKey: string, gameTime: number): void;
-  canSpeakGlobal(gameTime: number): boolean;
+  canSpeakGlobal(gameTime: number, gap?: number): boolean;
   markGlobalSpeak(gameTime: number): void;
   canRepeatGroup(category: string, gameTime: number): boolean;
   markGroupSpoken(groupName: string, gameTime: number): void;

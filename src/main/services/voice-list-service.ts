@@ -3,7 +3,7 @@ import { existsSync } from "fs";
 import path from "path";
 import https from "https";
 import { gunzipSync, brotliDecompressSync, inflateSync } from "zlib";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { getVoicesDir } from "./piper-installer";
 import type { VoiceOption } from "../../shared/types";
 
@@ -14,7 +14,7 @@ export async function listPiperVoices(): Promise<VoiceOption[]> {
   try {
     const files = await readdir(dir);
     return files
-      .filter((f) => f.endsWith(".onnx"))
+      .filter((f) => f.endsWith(".onnx") && files.includes(f + ".json"))
       .map((f) => {
         const name = f.replace(".onnx", "").replace(/pt_BR-/g, "").replace(/-/g, " ");
         return { id: path.join(dir, f), name };
@@ -145,21 +145,31 @@ export async function listElevenLabsVoices(apiKey: string): Promise<VoiceOption[
   return [];
 }
 
-export function listSystemVoices(): Promise<VoiceOption[]> {
-  return new Promise((resolve) => {
-    const cmd = `powershell -NoProfile -Command "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }"`;
+export function parseSystemVoices(stdout: string): VoiceOption[] {
+  const parsed = JSON.parse(stdout);
+  if (!Array.isArray(parsed)) return [];
+  const score = (v: VoiceOption) => v.locale === "pt-BR" ? v.gender === "Female" ? 0 : 1 : 2;
+  return parsed.filter(v => typeof v?.id === "string" && v.id.length > 0)
+    .map(({ id, locale, gender }) => ({ id, name: id, locale, gender }))
+    .sort((a, b) => score(a) - score(b));
+}
 
-    exec(cmd, { timeout: 10000 }, (err, stdout) => {
-      if (err) {
-        resolve([]);
-        return;
-      }
-      const voices = stdout
-        .split("\n")
-        .map((v) => v.trim())
-        .filter(Boolean)
-        .map((name) => ({ id: name, name }));
-      resolve(voices);
-    });
+export function listSystemVoices(): Promise<VoiceOption[]> {
+  return new Promise(resolve => {
+    const script = `
+      [Console]::OutputEncoding = [Text.Encoding]::UTF8
+      Add-Type -AssemblyName System.Speech
+      $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+      $voices = @($synth.GetInstalledVoices() | Where-Object Enabled | ForEach-Object {
+        @{ id=$_.VoiceInfo.Name; locale=$_.VoiceInfo.Culture.Name; gender=$_.VoiceInfo.Gender.ToString() }
+      })
+      $synth.Dispose()
+      ConvertTo-Json -InputObject $voices -Compress
+    `;
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+      { windowsHide: true, timeout: 10000, encoding: "utf8" }, (err, stdout) => {
+        if (err) return resolve([]);
+        try { resolve(parseSystemVoices(stdout)); } catch { resolve([]); }
+      });
   });
 }

@@ -1,3 +1,6 @@
+import { LivePersonality, observations, repetitionKey } from "../../core/extra/personality";
+import { LiveCommentary } from "./live-commentary";
+import { frequencies, personality } from "../../shared/personality";
 import { EventEmitter } from "events";
 import type { BrowserWindow } from "electron";
 import { IPC } from "../../shared/channels";
@@ -86,6 +89,7 @@ export class Engine extends EventEmitter {
   private applyConfigToRuntime() {
     const cfg = configService.getAll();
     this.engineState.alertsEnabled = cfg.coach.tacticalAlerts === true;
+    this.engineState.voiceMuted = cfg.tts.volume === 0 || cfg.coach.muted === true;
     const llmEnabled = cfg.llm.activeProvider !== "none";
     const llm = cfg.llm.activeProvider === "none" ? null : cfg.llm.providers[cfg.llm.activeProvider];
 
@@ -129,6 +133,8 @@ export class Engine extends EventEmitter {
             ? "elevenlabs"
             : "say",
       ttsVolume: cfg.tts.volume,
+      ttsSpeed: cfg.tts.speed ?? 1,
+      ttsPitch: cfg.tts.pitch ?? 0,
       ttsVoice: cfg.tts.providers.system.voice,
       piperExecutable: cfg.tts.providers.piper.executablePath,
       piperModelPath: cfg.tts.providers.piper.modelPath,
@@ -142,7 +148,12 @@ export class Engine extends EventEmitter {
     });
   }
 
-  public syncConfig() {
+  public syncConfig(path?: string) {
+    if (this.commentary.state.enabled) {
+      if (!path || path.startsWith("llm.") || path === "coach.tacticalAlerts" || path === "messages") this.commentary.enable(false);
+      else this.commentary.cancel();
+    }
+    if (!configService.alertsEnabled()) this.deferred.clear();
     this.applyConfigToRuntime();
     this.send({ type: "status_change", status: this.engineState.status });
   }
@@ -236,6 +247,21 @@ export class Engine extends EventEmitter {
     }
   }
 
+  private personality = new LivePersonality();
+  private commentary = new LiveCommentary();
+
+  setMatchCommentary(enabled: boolean): boolean {
+    if (enabled) {
+      if (!this.running || this.engineState.currentMatch?.phase !== "live" || !configService.alertsEnabled()) return false;
+      const { llm, messages } = configService.getAll();
+      if (llm.activeProvider === "none" || !llm.providers[llm.activeProvider].apiKey || !messages.generico.enabled) return false;
+    }
+    this.commentary.enable(enabled);
+    this.engineState.commentary = this.commentary.state;
+    this.send({ type: "status_change", status: this.engineState.status });
+    return true;
+  }
+
   private pace = new FarmPace();
   private wasDead = false;
   private deferred = new Map<string, number>();
@@ -247,6 +273,10 @@ export class Engine extends EventEmitter {
   get finishedMatch() { return this.review; }
 
   private clearMatch() {
+    this.personality = new LivePersonality();
+    this.commentary.enable(false);
+    this.commentary = new LiveCommentary();
+    this.engineState.commentary = this.commentary.state;
     this.deferred.clear();
     this.wasDead = false;
     this.pace = new FarmPace();
@@ -289,6 +319,7 @@ export class Engine extends EventEmitter {
     if (!this.running || this.state !== st) return;
 
     if (!snapshot) {
+      this.commentary.cancel();
       const match = this.engineState.currentMatch;
       if (match && (match.phase === "live" || match.phase === "interrupted")) {
         if (++this.misses >= 3) {
@@ -337,7 +368,15 @@ export class Engine extends EventEmitter {
       await this.finishMatch(st, lg);
       if ((result === "Win" || result === "Lose") && this.state === st && configService.alertsEnabled() &&
           configService.getConfigStore().get("messages").generico?.enabled !== false) {
-        this.announce(describeLive(result === "Win" ? "vitória" : "derrota", snapshot), gameTime);
+        const coach = configService.getConfigStore().get("coach");
+        const text = this.personality.line(result === "Win" ? "vitória" : "derrota", snapshot, personality(coach), coach.messageMode, {});
+        const review = this.review;
+        const finish = () => {
+          if (this.running && this.review === review && configService.alertsEnabled() &&
+              configService.getConfigStore().get("messages").generico?.enabled !== false) this.announce(text, gameTime);
+        };
+        if (this.playback) void this.playback.then(finish);
+        else finish();
       }
       return;
     }
@@ -372,18 +411,27 @@ export class Engine extends EventEmitter {
       st.drainPendingTriggers();
       return;
     }
-    const llmEnabled = configService.getConfigStore().get("llm").activeProvider !== "none";
-    if (!st.openingGreetingDone && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
+    const store = configService.getConfigStore();
+    const coach = store.get("coach");
+    const profile = personality(coach);
+    const goals = store.get("goals") ?? {};
+    const messages = store.get("messages");
+    const general = messages.generico?.enabled !== false;
+    const gap = frequencies[profile.frequency].gap;
+    this.personality.observe(snapshot, previousKda);
+    const llmEnabled = store.get("llm").activeProvider !== "none";
+    if (general && !st.openingGreetingDone && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
       st.openingGreetingDone = true;
-      this.announce(c.pickModePhrase("inicioPartida"), gameTime);
+      this.announce(this.personality.line("início", snapshot, profile, coach.messageMode, goals, c.pickModePhrase("inicioPartida")), gameTime);
       st.markGlobalSpeak?.(gameTime);
     }
 
-    if (allowed() && !this.playback && !st.matchupDone && llmEnabled && gameTime >= OPENING_MATCHUP_TARGET_SECONDS && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
+    if (allowed() && general && !this.playback && !st.matchupDone && llmEnabled && (st.canSpeakGlobal?.(gameTime, gap) ?? true) && gameTime >= OPENING_MATCHUP_TARGET_SECONDS && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
       st.matchupDone = true;
       try {
         const matchup = await c.getMatchupTip(snapshot, "live");
         if (matchup && allowed()) {
+          st.markGlobalSpeak?.(gameTime);
           this.announce(matchup.message, gameTime, "heuristic", matchup.llmMs);
           await lg.log("matchup_tip", { gameTime, message: matchup.message, llmMs: matchup.llmMs, llmTokens: matchup.llmTokens });
           st.lastCoachingAt = gameTime;
@@ -412,18 +460,22 @@ export class Engine extends EventEmitter {
       if (index >= 0) personal.splice(index, 1);
     }
     if (respawned) personal.push("retorno pessoal");
-    const objectiveKills = incoming.map(e => e.EventName ?? "").filter(isObjectiveKill);
+    const objectiveKills = incoming.filter(e => e.EventTime === undefined || gameTime - Number(e.EventTime) <= 12)
+      .map(e => e.EventName ?? "").filter(isObjectiveKill);
+    if (personal.length || snapshot.activePlayerIsDead) this.commentary.cancel();
     const fresh = sortTriggersByUrgency([...newTriggers, ...objectiveKills]);
     const pending = [...this.deferred].filter(([, until]) => gameTime <= until).map(([trigger]) => trigger);
-    const triggers = [...new Set([...personal, ...fresh, ...pending])].filter(trigger => {
+    const triggers = [...new Set([...personal, ...pending, ...fresh])].filter(trigger => {
       if (trigger === "ouro parado alto") return false;
-      if (trigger === "morte pessoal" && respawned) return false;
+      if ((trigger === "morte pessoal" || trigger.startsWith("você morreu") || trigger.startsWith("cuidado com ")) && respawned) return false;
+      if (trigger.startsWith("você bateu powerspike") && messages.itemFechado?.enabled && fresh.some(t => t.startsWith("item fechado:"))) return false;
+      if (isObjectiveKill(trigger) && fresh.some(t => t.startsWith("roubamos ") || t.startsWith("roubaram "))) return false;
       if (trigger === "retorno pessoal" && snapshot.activePlayerIsDead) return false;
       if (personal.length && (trigger.startsWith("ace ") || trigger.startsWith("first blood "))) return false;
       if (personal.includes("morte pessoal") && (trigger.startsWith("cuidado com ") || trigger.startsWith("você morreu"))) return false;
       return true;
     });
-    if (snapshot.activePlayerGold >= c.settings.stalledGoldThreshold) {
+    if (snapshot.activePlayerGold >= c.settings.stalledGoldThreshold && this.personality.canMentionGold(snapshot)) {
       const reminder = triggers.indexOf("lembrete de mapa");
       triggers.splice(reminder < 0 ? triggers.length : reminder, 0, "ouro parado alto");
     }
@@ -440,40 +492,64 @@ export class Engine extends EventEmitter {
       });
     }
 
-    if (!dueForCoaching && triggers.length === 0) {
+    if (!dueForCoaching && triggers.length === 0 && !this.commentary.state.enabled && !profile.gossip) {
       await lg.log("loop_skip", { gameTime, reason: "sem gatilho e fora do intervalo" });
       return;
     }
 
-    // Evaluate toggles and repetition limits before choosing a sentence. A muted
-    // or repeated trigger must never hide a different event in the same frame.
-    const messages = configService.getConfigStore().get("messages");
+    // Timers expire with the current reading. A capture or a personal event can wait briefly for speech.
     const categoryFor = (trigger: string) => liveCategory(trigger, c.detectCategory(trigger));
+    const keyFor = (trigger: string) => repetitionKey(trigger, categoryFor(trigger));
     const candidates = triggers.filter(trigger => {
       if (!describeLive(trigger, snapshot)) return false;
       const category = categoryFor(trigger);
       const option = messages[category];
       if (option && !option.enabled) return false;
-      if (!st.canRepeatMessage(category, gameTime, option?.cooldownSeconds ?? c.getCategoryCooldown(category))) return false;
+      if (!st.canRepeatMessage(keyFor(trigger), gameTime, option?.cooldownSeconds ?? c.getCategoryCooldown(category))) return false;
       if (!st.canRepeatGroup(category, gameTime)) return false;
-      if (category === "mapa" && gameTime - st.lastSpeakGameTime < 15) return false;
+      if (category === "mapa" && gameTime - st.lastSpeakGameTime < gap) return false;
       return true;
     });
-    const free = candidates.length && st.canSpeakGlobal(gameTime) && !this.playback;
+    const free = !this.playback && (st.canSpeakGlobal?.(gameTime, gap) ?? true);
     const next = free ? candidates.shift() : undefined;
     const timer = next && ["abate pessoal", "assistência pessoal"].includes(next)
       ? candidates.find(isObjectiveTimer) : undefined;
-    // Keep at most two useful events. Deadlines are never extended on later polls.
     const deferred = new Map<string, number>();
     for (const trigger of candidates) {
       const category = categoryFor(trigger);
-      if (category === "ouroParado" || category === "mapa" || category === "objetivo" ||
-          (next && categoryFor(next) === category)) continue;
-      deferred.set(trigger, this.deferred.get(trigger) ?? gameTime + 16);
-      if (deferred.size === 2) break;
+      if (category === "ouroParado" || category === "mapa" || isObjectiveTimer(trigger) ||
+          (next && keyFor(next) === keyFor(trigger))) continue;
+      const deadline = this.deferred.get(trigger) ?? gameTime + Math.max(16, gap + 5);
+      deferred.set(trigger, deadline);
+      if (deferred.size === 3) break;
     }
     this.deferred = deferred;
     if (!next) {
+      if (free && general && !snapshot.activePlayerIsDead && gameTime - st.lastSpeakGameTime >= Math.max(gap, 15)) {
+        const ai = this.commentary;
+        if (ai.state.enabled && llmEnabled && gameTime >= 60) {
+          const options = observations(snapshot, profile, goals);
+          const comment = ai.take(gameTime, options);
+          if (comment && allowed()) {
+            st.markGlobalSpeak(gameTime);
+            this.announce(comment.message, gameTime, comment.fallback ? "fallback" : "llm", comment.ms);
+            return;
+          }
+          if (ai.due(gameTime)) {
+            const { llm } = configService.getAll();
+            if (llm.activeProvider !== "none") {
+              void ai.request(gameTime, options, llm.providers[llm.activeProvider]);
+              if (ai.state.status === "loading") return;
+            }
+          }
+        }
+        if (this.personality.canChat(gameTime, st.lastSpeakGameTime, profile) && allowed()) {
+          const aside = this.personality.line("conversa", snapshot, profile, coach.messageMode, goals);
+          st.markGlobalSpeak(gameTime);
+          this.announce(aside, gameTime);
+          return;
+        }
+      }
       if (triggers.length) await lg.log("coach_silence", { gameTime, reason: candidates.length ? "intervalo de voz" : "sem aviso habilitado" });
       return;
     }
@@ -527,14 +603,15 @@ export class Engine extends EventEmitter {
 
     if (decision.shouldSpeak && allowed()) {
       const category = categoryFor(next);
+      decision.message = this.personality.line(next, snapshot, profile, coach.messageMode, goals, decision.message);
       if (timer) {
         const [kills, , assists] = snapshot.activePlayerKda.split("/").map(Number);
         const lead = next === "abate pessoal" ? (kills === 1 ? "Primeiro abate!" : "Você já tem " + kills + " abates!")
           : assists === 1 ? "Primeira assistência!" : assists + " assistências!";
         decision.message = lead + " " + describeLive(timer, snapshot);
-        st.markMessageSpoken("objetivo", gameTime);
+        st.markMessageSpoken(keyFor(timer), gameTime);
       }
-      st.markMessageSpoken(category, gameTime);
+      st.markMessageSpoken(keyFor(next), gameTime);
       st.markGlobalSpeak(gameTime);
 
       // Mark group cooldown if applicable
@@ -570,6 +647,11 @@ export class Engine extends EventEmitter {
     const sessionId = logger.sessionId;
     const review = this.review;
     const current = () => this.state === state && logger.sessionId === sessionId && this.review === review;
+    this.updateLastMessage(message, source, llmMs, 0);
+    if (this.engineState.voiceMuted) {
+      this.engineState.ttsStatus = "idle";
+      return;
+    }
     this.engineState.ttsStatus = "speaking";
     this.send({ type: "tts_start", message });
     let tts: SpeakResult;
@@ -586,8 +668,9 @@ export class Engine extends EventEmitter {
     }
     if (!current()) return;
     this.engineState.ttsStatus = "idle";
-    this.updateLastMessage(message, source, llmMs, tts.generateMs ?? 0);
+    this.engineState.lastTTSMs = tts.generateMs ?? 0;
     this.send({ type: "tts_done", provider: tts.provider, generateMs: tts.generateMs });
+    if (tts.provider === "disabled") return;
     this.log({ type: "coach_speak", gameTime, message, source });
     await logger.log("coach_speak", { gameTime, message, source });
     await logger.log("tts_success", {

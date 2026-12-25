@@ -1,3 +1,4 @@
+import type { Outcome } from "../../shared/history";
 import { useEffect, useState } from "react";
 import type { EngineState } from "../../shared/types";
 
@@ -66,6 +67,7 @@ interface MatchOverview {
 }
 
 interface MatchData {
+  outcome?: Outcome;
   sessionInfo: { duration: number; gameMode: string; mapName?: string };
   overview?: MatchOverview;
   teams: Record<string, TeamTotals>;
@@ -97,6 +99,7 @@ interface MatchData {
 }
 
 interface RawMatchAnalysis {
+  outcome?: Outcome;
   meta?: {
     durationSeconds?: number;
     gameMode?: string;
@@ -297,11 +300,11 @@ function buildTips(data: MatchData): string[] {
   const enemyTeam = activeTeam === "ORDER" ? "CHAOS" : "ORDER";
   const myTeam = data.teams?.[activeTeam];
   const activePlayer = data.activePlayerStats;
-  const durationMinutes = Math.max((data.sessionInfo.duration || 0) / 60, 1);
+  const durationMinutes = data.sessionInfo.duration / 60;
   const killParticipation = myTeam && activePlayer && myTeam.kills > 0
     ? ((activePlayer.kills + activePlayer.assists) / myTeam.kills) * 100
     : 0;
-  const csPerMinute = activePlayer ? activePlayer.creepScore / durationMinutes : 0;
+  const csPerMinute = activePlayer && durationMinutes > 0 ? activePlayer.creepScore / durationMinutes : 0;
   const goldSeries = data.charts?.gold ?? [];
   const peakGold = goldSeries.length > 0 ? Math.max(...goldSeries.map((point) => point.value)) : 0;
   const myObjectiveScore = getObjectiveControlScore(data, activeTeam);
@@ -312,7 +315,7 @@ function buildTips(data: MatchData): string[] {
   if (killParticipation >= 60) {
     tips.push(`Seu ponto mais forte foi participar das jogadas do time: ${formatPercent(killParticipation)} de participação em abates.`);
   } else if (csPerMinute >= 6.5) {
-    tips.push(`Seu ponto mais forte foi manter recurso alto: ${formatDecimal(csPerMinute)} de farm por minuto.`);
+    tips.push(`Seu ponto mais forte foi manter recurso alto: ${formatDecimal(csPerMinute, 2)} de farm por minuto.`);
   } else if (deaths <= 3 && data.sessionInfo.duration > 0) {
     tips.push(`Seu ponto mais forte foi se expor pouco: só ${deaths} morte${deaths === 1 ? "" : "s"} em ${formatClock(data.sessionInfo.duration)}.`);
   } else if (peakGold > 0 && peakGold < 900 && (data.itemTimeline?.length ?? 0) >= 2) {
@@ -328,7 +331,7 @@ function buildTips(data: MatchData): string[] {
   }
 
   if (csPerMinute > 0 && csPerMinute < 5 && data.sessionInfo.duration >= 8 * 60) {
-    tips.push(`Seu farm ficou em ${formatDecimal(csPerMinute)}/min. Use as janelas sem luta para limpar rota ou selva próxima antes de rotacionar.`);
+    tips.push(`Seu farm ficou em ${formatDecimal(csPerMinute, 2)}/min. Use as janelas sem luta para limpar rota ou selva próxima antes de rotacionar.`);
   }
 
   if (killParticipation > 0 && killParticipation < 45 && safeNumber(myTeam?.kills) >= 8) {
@@ -356,28 +359,11 @@ interface ImpactFactor {
   level: "alto" | "médio" | "baixo";
 }
 
-function deriveResult(data: MatchData): "vitória" | "derrota" | "indefinido" {
-  const activeTeam = asTeamCode(data.activePlayerTeam);
-  const enemyTeam: TeamCode = activeTeam === "ORDER" ? "CHAOS" : "ORDER";
-  const myInhibs = getObjectiveCount(data.objectives, "inhibitors", activeTeam);
-  const enemyInhibs = getObjectiveCount(data.objectives, "inhibitors", enemyTeam);
-  const myScore = getObjectiveControlScore(data, activeTeam);
-  const enemyScore = getObjectiveControlScore(data, enemyTeam);
-  const myKills = safeNumber(data.teams?.[activeTeam]?.kills);
-  const enemyKills = safeNumber(data.teams?.[enemyTeam]?.kills);
-  if (myInhibs > enemyInhibs) return "vitória";
-  if (enemyInhibs > myInhibs) return "derrota";
-  const combined = (myScore - enemyScore) * 2 + (myKills - enemyKills);
-  if (combined >= 5) return "vitória";
-  if (combined <= -5) return "derrota";
-  return "indefinido";
-}
-
 function getHeroResultBadge(
   data: MatchData,
   result: "vitória" | "derrota" | "indefinido"
 ): { label: string; background: string; color: string } {
-  if (data.sessionInfo.gameMode === "PRACTICETOOL") {
+  if (data.outcome === "training" || data.sessionInfo.gameMode === "PRACTICETOOL") {
     return {
       label: "Treino",
       background: "rgba(91, 139, 245, 0.12)",
@@ -416,13 +402,13 @@ function buildImpactFactors(
   const enemyTeam: TeamCode = activeTeam === "ORDER" ? "CHAOS" : "ORDER";
   const activePlayer = data.activePlayerStats;
   const myTeam = data.teams?.[activeTeam];
-  const durationMinutes = Math.max((data.sessionInfo.duration || 0) / 60, 1);
+  const durationMinutes = data.sessionInfo.duration / 60;
   const deaths = activePlayer?.deaths ?? 0;
   const kp =
     myTeam && activePlayer && myTeam.kills > 0
       ? ((activePlayer.kills + activePlayer.assists) / myTeam.kills) * 100
       : 0;
-  const cspm = activePlayer ? activePlayer.creepScore / durationMinutes : 0;
+  const cspm = activePlayer && durationMinutes > 0 ? activePlayer.creepScore / durationMinutes : 0;
   const goldSeries = data.charts?.gold ?? [];
   const peakGold = goldSeries.length > 0 ? Math.max(...goldSeries.map((p) => p.value)) : 0;
   const myDragons = getObjectiveCount(data.objectives, "dragons", activeTeam);
@@ -570,6 +556,7 @@ export function normalizeMatchData(payload: unknown): MatchData | null {
     .filter((entry): entry is InsightEntry => Boolean(entry?.value));
 
   return {
+    outcome: raw.outcome,
     sessionInfo: {
       duration: safeNumber(raw.meta?.durationSeconds),
       gameMode: raw.meta?.gameMode ?? "Desconhecido",
@@ -651,7 +638,7 @@ export function normalizeMatchData(payload: unknown): MatchData | null {
   };
 }
 
-export default function MatchAnalysis() {
+export default function MatchAnalysis({ sessionId }: { sessionId?: string }) {
   const [engineStatus, setEngineStatus] = useState<EngineState["status"]>("idle");
 
   useEffect(() => {
@@ -670,11 +657,11 @@ export default function MatchAnalysis() {
       return;
     }
     let current = true;
-    window.ferroAPI.getLastMatch().then(matchData => {
+    (sessionId ? window.ferroAPI.getSession(sessionId) : window.ferroAPI.getLastMatch()).then(matchData => {
       if (current) setData(normalizeMatchData(matchData));
     }).catch(() => { if (current) setData(null); });
     return () => { current = false; };
-  }, [engineStatus]);
+  }, [engineStatus, sessionId]);
 
   if (engineStatus === "coaching" || engineStatus === "paused") {
     return (
@@ -694,7 +681,7 @@ export default function MatchAnalysis() {
   if (data === undefined) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <p style={{ color: "var(--text-muted)" }}>Carregando última partida...</p>
+        <p style={{ color: "var(--text-muted)" }}>Carregando análise…</p>
       </div>
     );
   }
@@ -713,7 +700,7 @@ export default function MatchAnalysis() {
           Nenhuma partida encontrada
         </h2>
         <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
-          Jogue uma partida e ela aparecerá aqui automaticamente.
+          {sessionId ? "Não foi possível ler esta sessão." : "Jogue uma partida e ela aparecerá aqui automaticamente."}
         </p>
       </div>
     );
@@ -729,12 +716,12 @@ export default function MatchAnalysis() {
   const killDelta = safeNumber(myTeam?.kills) - safeNumber(theirTeam?.kills);
   const killTag = killDelta > 0 ? "Na frente em abates" : killDelta < 0 ? "Atrás em abates" : "Abates empatados";
   const killTagColor = killDelta > 0 ? "var(--accent-green)" : killDelta < 0 ? "var(--accent-red)" : "var(--text-secondary)";
-  const result = deriveResult(data);
+  const result = data.outcome === "win" ? "vitória" : data.outcome === "loss" ? "derrota" : "indefinido";
   const heroResultBadge = getHeroResultBadge(data, result);
   const killParticipation = myTeam && activePlayerStats && myTeam.kills > 0
     ? ((activePlayerStats.kills + activePlayerStats.assists) / myTeam.kills) * 100
     : 0;
-  const csPerMinute = activePlayerStats ? activePlayerStats.creepScore / Math.max(duration / 60, 1) : 0;
+  const csPerMinute = activePlayerStats && duration > 0 ? activePlayerStats.creepScore / (duration / 60) : 0;
   const goldSeries = data.charts?.gold ?? [];
   const peakGold = goldSeries.length > 0 ? Math.max(...goldSeries.map((point) => point.value)) : 0;
   const lastGold = goldSeries.length > 0 ? goldSeries[goldSeries.length - 1]?.value ?? 0 : 0;
@@ -758,7 +745,7 @@ export default function MatchAnalysis() {
             style={{ width: 240, height: 240, right: -80, top: -90, opacity: 0.14 }}
           />
           <p className="text-xs font-semibold uppercase tracking-[0.24em]" style={{ color: "var(--text-muted)" }}>
-            Última Partida
+            {sessionId ? "Análise da partida" : "Última Partida"}
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <h2
@@ -799,7 +786,7 @@ export default function MatchAnalysis() {
               }
             />
             <StatTile label="Participação" value={killParticipation > 0 ? formatPercent(killParticipation) : "-"} />
-            <StatTile label="Farm/min" value={activePlayerStats ? formatDecimal(csPerMinute) : "-"} />
+            <StatTile label="Farm/min" value={activePlayerStats ? formatDecimal(csPerMinute, 2) : "-"} />
             <StatTile label="Pico de ouro" value={peakGold > 0 ? formatGold(peakGold) : "-"} />
           </div>
         </div>

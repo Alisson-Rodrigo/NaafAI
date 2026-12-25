@@ -1,3 +1,5 @@
+import { styles, frequencies, personality } from "../../shared/personality";
+import { roleLabels, validGoals } from "../../shared/history";
 import { platforms } from "../../shared/match";
 import path from "path";
 import { PROFILE_DIR } from "./profile";
@@ -7,6 +9,7 @@ import type { FerroConfig } from "../../shared/types";
 
 
 const DEFAULT_CONFIG: FerroConfig = {
+  goals: {},
   riot: { apiKey: "", platform: "br1" },
   llm: {
     activeProvider: "none",
@@ -31,6 +34,8 @@ const DEFAULT_CONFIG: FerroConfig = {
   tts: {
     activeProvider: "piper",
     volume: 0.8,
+    speed: 1,
+    pitch: 0,
     providers: {
       piper: {
         executablePath: path.join(PROFILE_DIR, "piper", "piper.exe"),
@@ -42,6 +47,7 @@ const DEFAULT_CONFIG: FerroConfig = {
     },
   },
   coach: {
+    ...personality({}),
     messageMode: "serio",
     tacticalAlerts: false,
   },
@@ -130,10 +136,17 @@ export function setPath(path: string, value: unknown): void {
 export function validateSetting(key: string, value: unknown): void {
   const reject = () => { throw new Error("Configuração inválida."); };
   if (typeof key !== "string") return reject();
+  if (key.startsWith("goals.")) {
+    if (!Object.hasOwn(roleLabels, key.slice(6)) || !validGoals(value)) reject();
+    return;
+  }
   if (isSecret(key)) {
     if (typeof value !== "string") reject();
     return;
   }
+  if (key === "coach.style" && typeof value === "string" && Object.hasOwn(styles, value)) return;
+  if (key === "coach.frequency" && typeof value === "string" && Object.hasOwn(frequencies, value)) return;
+  if ((key === "coach.gossip" || key === "coach.muted") && typeof value === "boolean") return;
   if (key === "messages") {
     if (!value || typeof value !== "object" || Array.isArray(value)) return reject();
     const entries = Object.entries(value);

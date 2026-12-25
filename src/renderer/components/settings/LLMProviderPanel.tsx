@@ -56,8 +56,7 @@ export default function LLMProviderPanel({ config, onUpdate }: Props) {
       >
         <p className="font-medium">Quando a IA é usada?</p>
         <p className="mt-1" style={{ color: "var(--text-secondary)" }}>
-          O aplicativo só consulta a IA quando você testa a conexão ou gera um exemplo em Mensagens.
-          Essas ações podem consumir créditos do provedor. Os avisos da partida são gerados localmente.
+          Testes e exemplos usam o provedor escolhido. Os avisos da partida são gerados localmente. Em Partida atual, você pode autorizar a IA a escolher entre comentários sobre os seus números, sem nomes, só naquela partida. As consultas podem consumir créditos.
         </p>
       </div>
 

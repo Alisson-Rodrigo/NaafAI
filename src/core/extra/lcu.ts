@@ -26,8 +26,12 @@ export function lcuRequest<T>(lockPath: string, caPath: string, path: string, me
       },
       (res) => {
         let data = "";
+        res.setEncoding?.("utf8");
         res.on("error", () => reject(new Error("Resposta LCU interrompida.")));
-        res.on("data", (c) => (data += c));
+        res.on("data", (c) => {
+          data += c;
+          if (data.length > 2_000_000) req.destroy(new Error("Resposta local muito grande."));
+        });
         res.on("end", () => {
           if ((res.statusCode ?? 500) >= 300) return reject(new Error(`LCU ${res.statusCode}`));
           try { resolve((data ? JSON.parse(data) : null) as T); }

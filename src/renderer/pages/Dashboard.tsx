@@ -85,6 +85,7 @@ export default function Dashboard() {
               ? engine.errorMessage || "Erro desconhecido"
               : voiceOff ? "Para ouvir os avisos, ative Avisos táticos em Configurações."
               : engine.status === "paused" ? "Aguardando reconexão com o jogo."
+              : engine.voiceMuted ? "Os avisos da partida aparecem em texto. O som está desligado."
               : "Os avisos por voz estão ativados para a partida."}
         </p>
       </div>
@@ -93,14 +94,14 @@ export default function Dashboard() {
       <div className="animate-in animate-in-delay-2 relative z-10 mt-12 grid w-full max-w-lg grid-cols-3 gap-3">
         <StatusMini
           label="IA externa"
-          value={engine.llmStatus === "disabled" ? "Desligada" : "Uso manual"}
+          value={engine.llmStatus === "disabled" ? "Desligada" : engine.commentary?.enabled ? "Nesta partida" : "Uso manual"}
           disabled={engine.llmStatus === "disabled"}
         />
         <StatusMini
           label="Avisos por voz"
-          value={voiceOff ? "Desligados" : engine.ttsStatus === "speaking" ? "Falando…" : engine.ttsStatus === "error" ? "Erro de voz" : "Ativados"}
-          active={!voiceOff && engine.ttsStatus !== "error"}
-          error={!voiceOff && engine.ttsStatus === "error"}
+          value={voiceOff ? "Desligados" : engine.voiceMuted ? "Apenas texto" : engine.ttsStatus === "speaking" ? "Falando…" : engine.ttsStatus === "error" ? "Erro de voz" : "Ativados"}
+          active={!voiceOff && !engine.voiceMuted && engine.ttsStatus !== "error"}
+          error={!voiceOff && !engine.voiceMuted && engine.ttsStatus === "error"}
           disabled={voiceOff}
         />
         <StatusMini

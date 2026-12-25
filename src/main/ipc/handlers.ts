@@ -1,3 +1,8 @@
+import { associateResults, localHistory, sessionDetail } from "../services/match-history";
+import { SelectionService } from "../services/selection";
+import { ChampionCatalog, findLeagueLock, recentRunes } from "../services/selection-data";
+import { lcuRequest } from "../../core/extra/lcu";
+import { riotCertificatePath } from "../../core/riot-tls";
 import type { HistoryResult } from "../../shared/match";
 import { RiotHistory } from "../services/riot-history";
 import { ipcMain, dialog, app, type BrowserWindow } from "electron";
@@ -8,7 +13,7 @@ import { installPiper, PIPER_VOICES, getVoicesDir, getPiperDir } from "../servic
 import { listPiperVoices, listElevenLabsVoices, listSystemVoices } from "../services/voice-list-service";
 import { getLatestElevenLabsUsageSummary } from "../services/elevenlabs-usage-service";
 import { getStartupState } from "../services/startup-state";
-import { populateEnvFromConfig } from "../lib/settings-bridge";
+import { isVoiceProfile } from "../../shared/voice";
 import path from "path";
 import { pathToFileURL } from "node:url";
 
@@ -20,6 +25,17 @@ function normalizeTtsProvider(provider: string): "piper" | "elevenlabs" | "say" 
   if (normalized === "piper") return "piper";
   if (normalized === "elevenlabs") return "elevenlabs";
   return "say";
+}
+
+async function validateVoiceProfile(value: unknown) {
+  if (!isVoiceProfile(value)) throw new Error("Voz inválida.");
+  if (value.provider === "elevenlabs") {
+    configService.validateSetting("tts.providers.elevenlabs.voiceId", value.voice);
+    return value;
+  }
+  const options = value.provider === "piper" ? await listPiperVoices() : await listSystemVoices();
+  if (!options.some(v => v.id === value.voice)) throw new Error("Voz indisponível.");
+  return value;
 }
 
 function emitConfigChanged(mainWindow: BrowserWindow, configPath: string): void {
@@ -44,20 +60,55 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     });
   };
 
+  const history = new RiotHistory();
+  const catalog = new ChampionCatalog();
+  const selection = new SelectionService({
+    locate: findLeagueLock,
+    playing: () => engine.engineState.gameDetected,
+    request: (lock, route, method, body) =>
+      lcuRequest(lock, riotCertificatePath(app.isPackaged, app.getAppPath(), process.resourcesPath), route, method, body),
+    catalog: () => catalog.load(),
+    history: owner => history.forDraft(owner, configService.getConfigStore().get("riot")?.platform ?? "br1"),
+    saved: (owner, name) => recentRunes(path.join(configService.getConfigStore().get("logging").logsDir, "game"), owner, name),
+  });
+  handle(IPC.DRAFT_READ, () => selection.read());
+  handle(IPC.DRAFT_CLOSE, () => selection.close());
+  handle(IPC.DRAFT_APPLY, (_event, ticket: unknown) => selection.apply(ticket));
+
   // ── Config ──────────────────────────────────────────
   handle(IPC.CONFIG_GET, () => {
     return configService.getPublicConfig();
   });
 
-  handle(IPC.CONFIG_SET, (_e, configPath: string, value: unknown) => {
-    configService.validateSetting(configPath, value);
-    configService.setPath(configPath, value);
-    engine.syncConfig();
+  handle(IPC.CONFIG_SET, async (_e, configPath: string, value: unknown) => {
+    if (configPath === "tts.profile") {
+      const profile = await validateVoiceProfile(value);
+      const store = configService.getConfigStore();
+      // Read the stored record so sealed credentials remain sealed. Commit all choices in one write.
+      const tts = store.get("tts");
+      tts.activeProvider = profile.provider;
+      if (profile.provider !== "elevenlabs") {
+        tts.speed = profile.speed;
+        tts.pitch = profile.pitch;
+      }
+      tts.volume = profile.volume;
+      if (profile.provider === "system") tts.providers.system.voice = profile.voice;
+      else if (profile.provider === "piper") tts.providers.piper.modelPath = profile.voice;
+      else tts.providers.elevenlabs.voiceId = profile.voice;
+      store.set("tts", tts);
+    } else {
+      configService.validateSetting(configPath, value);
+      configService.setPath(configPath, value);
+    }
+    if (configPath.startsWith("riot.")) history.clear();
+    if (!configPath.startsWith("goals.")) engine.syncConfig(configPath);
     emitConfigChanged(mainWindow, configPath);
   });
 
   handle(IPC.CONFIG_RESET, () => {
     log("config:reset");
+    history.clear();
+    selection.close();
     configService.reset();
     engine.syncConfig();
     emitConfigChanged(mainWindow, "config");
@@ -74,6 +125,8 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     engine.stop();
   });
 
+  handle(IPC.ENGINE_COMMENTARY, (_event, enabled: unknown) =>
+    typeof enabled === "boolean" && engine.setMatchCommentary(enabled));
   handle(IPC.ENGINE_STATUS, () => engine.engineState);
 
   // ── Logs ────────────────────────────────────────────
@@ -90,32 +143,36 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   handle(IPC.LOGS_CLEAR, () => {});
 
   // ── Match Analysis ──────────────────────────────────
-  handle(IPC.MATCH_LIST, () => []);
-  handle(IPC.MATCH_GET, () => null);
+  const gameDir = () => path.join(configService.getConfigStore().get("logging").logsDir, "game");
+  const afterMatch = async <T>(read: () => Promise<T>) => {
+    if (engine.engineState.gameDetected) return null;
+    const review = engine.finishedMatch;
+    const result = await read();
+    return engine.engineState.gameDetected || engine.finishedMatch !== review ? null : result;
+  };
+  handle(IPC.MATCH_LIST, () => afterMatch(() =>
+    localHistory(gameDir(), configService.getConfigStore().get("goals"), engine.finishedMatch?.riotId)));
+  handle(IPC.MATCH_GET, (_event, sessionId: unknown) =>
+    typeof sessionId === "string" ? afterMatch(() => sessionDetail(gameDir(), sessionId)) : null);
 
-  const history = new RiotHistory();
   handle(IPC.RIOT_HISTORY, async (): Promise<HistoryResult> => {
     const review = engine.finishedMatch;
     if (!review?.riotId || engine.engineState.gameDetected) return { ok: false, reason: "unavailable" };
     const riot = configService.getAll().riot;
-    return history.load(review.riotId, riot?.apiKey || "", riot?.platform ?? "br1", review.abort.signal);
+    const result = await history.load(review.riotId, riot?.apiKey || "", riot?.platform ?? "br1", review.abort.signal);
+    if (result.ok && !review.abort.signal.aborted && !engine.engineState.gameDetected) {
+      try {
+        await associateResults(gameDir(), review.riotId, result.matches, review.abort.signal);
+      } catch { result.syncFailed = true; }
+    }
+    return engine.engineState.gameDetected || engine.finishedMatch !== review ? { ok: false, reason: "unavailable" } : result;
   });
 
-  handle(IPC.MATCH_LAST, async () => {
-    if (engine.engineState.gameDetected) return null;
+  handle(IPC.MATCH_LAST, () => afterMatch(async () => {
     const review = engine.finishedMatch;
     if (review && !review.sessionId) return null;
-    try {
-      const gameDir = path.join(configService.getAll().logging.logsDir, "game");
-      const mod = await import("../../core/match-analyzer");
-      const id = review?.sessionId ?? (await mod.listSessionSummaries(gameDir))[0]?.sessionId;
-      if (!id) return null;
-      const analysis = await mod.getSessionAnalysis(gameDir, id);
-      return engine.engineState.gameDetected || engine.finishedMatch !== review ? null : analysis;
-    } catch {
-      return null;
-    }
-  });
+    return sessionDetail(gameDir(), review?.sessionId);
+  }));
 
   // ── Voice listing ───────────────────────────────────
   handle(IPC.VOICES_LIST_PIPER, async () => {
@@ -141,67 +198,34 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   });
 
   // ── TTS Test ────────────────────────────────────────
-  handle(IPC.TTS_TEST, async (_e, _provider: string, text: string) => {
-    if (!["elevenlabs", "piper", "system", "say"].includes(_provider) ||
+  let previewing = false;
+  handle(IPC.TTS_TEST, async (_e, provider: string, text: string, draft?: unknown) => {
+    if (!["elevenlabs", "piper", "system", "say"].includes(provider) ||
         typeof text !== "string" || !text.trim() || text.length > 2000) throw new Error("Prévia inválida.");
+    if (previewing || engine.engineState.ttsStatus === "speaking") return { ok: false, error: "Aguarde a fala atual terminar." };
+    previewing = true;
     try {
-      populateEnvFromConfig();
-      const config = configService.getAll();
-      const configProvider =
-        config.tts.activeProvider === "piper"
-          ? "piper"
-          : config.tts.activeProvider === "elevenlabs"
-            ? "elevenlabs"
-            : "say";
-      const requestedProvider = normalizeTtsProvider(_provider);
-      const ttsProvider = requestedProvider;
-
-      if (requestedProvider !== configProvider) {
-        log("tts:test provider mismatch", "requested:", requestedProvider, "config:", configProvider);
-      }
-
-      // Recover gracefully when Piper is selected but modelPath was never set.
-      if (ttsProvider === "piper" && !config.tts.providers.piper.modelPath) {
-        const piperVoices = await listPiperVoices();
-        if (piperVoices.length > 0) {
-          const fallbackModelPath = piperVoices[0].id;
-          configService.setPath("tts.providers.piper.modelPath", fallbackModelPath);
-          log("tts:test auto-selected piper model:", fallbackModelPath);
-        }
-      }
-
-      const configMod = await import("../../core/config");
-      const currentConfig = configService.getAll();
-
-      // Mutate cached settings to reflect current config
-      configMod.settings.ttsProvider = ttsProvider;
-      configMod.settings.ttsEnabled = true;
-      configMod.settings.ttsVolume = currentConfig.tts.volume;
-      configMod.settings.piperExecutable = currentConfig.tts.providers.piper.executablePath;
-      configMod.settings.piperModelPath = currentConfig.tts.providers.piper.modelPath;
-      configMod.settings.piperSpeaker = currentConfig.tts.providers.piper.speaker;
-      configMod.settings.elevenlabsApiKey = currentConfig.tts.providers.elevenlabs.apiKey;
-      configMod.settings.elevenlabsVoiceId = currentConfig.tts.providers.elevenlabs.voiceId;
-      configMod.settings.ttsVoice = currentConfig.tts.providers.system.voice;
-
-      log(
-        "tts:test using",
-        ttsProvider,
-        "voiceId:",
-        currentConfig.tts.providers.elevenlabs.voiceId || "(none)",
-        "systemVoice:",
-        currentConfig.tts.providers.system.voice || "(default)",
-        "piperModel:",
-        currentConfig.tts.providers.piper.modelPath || "(none)"
-      );
-
-      const voiceMod = await import("../../core/voice");
-      const result = await voiceMod.speak(text);
-      log("tts:test success, provider:", result?.provider, "generateMs:", result?.generateMs);
-      return { ok: true, provider: result?.provider, generateMs: result?.generateMs };
+      const profile = draft === undefined ? undefined : await validateVoiceProfile(draft);
+      if (profile && profile.provider !== provider) throw new Error();
+      const tts = provider === "elevenlabs" ? configService.getAll().tts : configService.getConfigStore().get("tts");
+      const volume = profile?.volume ?? tts.volume;
+      if (volume === 0) return { ok: false, error: "Aumente o volume para ouvir a prévia." };
+      const { speak } = await import("../../core/voice");
+      const result = await speak(text, {
+        ttsProvider: normalizeTtsProvider(provider), ttsEnabled: true, ttsVolume: volume,
+        ttsSpeed: profile?.speed ?? tts.speed ?? 1, ttsPitch: profile?.pitch ?? tts.pitch ?? 0,
+        ttsVoice: profile?.provider === "system" ? profile.voice : tts.providers.system.voice,
+        piperExecutable: tts.providers.piper.executablePath, piperSpeaker: tts.providers.piper.speaker,
+        piperModelPath: profile?.provider === "piper" ? profile.voice : tts.providers.piper.modelPath,
+        elevenlabsApiKey: provider === "elevenlabs" ? tts.providers.elevenlabs.apiKey : "",
+        elevenlabsVoiceId: profile?.provider === "elevenlabs" ? profile.voice : tts.providers.elevenlabs.voiceId,
+      });
+      return { ok: true, provider: result.provider, generateMs: result.generateMs };
     } catch (error) {
       const status = /ElevenLabs HTTP (\d{3})/.exec(String(error))?.[1];
-      return { ok: false, error: status ? "ElevenLabs HTTP " + status : "Falha no teste de voz." };
+      return { ok: false, error: status ? "ElevenLabs HTTP " + status : "Falha na prévia. Confira a voz instalada e a saída de áudio." };
+    } finally {
+      previewing = false;
     }
   });
 
@@ -291,7 +315,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   handle(IPC.PIPER_INSTALL, async (_e, voiceId: string) => {
     if (!PIPER_VOICES.some(voice => voice.id === voiceId)) throw new Error("Voz inválida.");
     const result = await installPiper(voiceId, mainWindow);
-    if (result.ok) {
+    if (result.ok && !configService.getConfigStore().get("app").onboardingCompleted) {
       const voice = PIPER_VOICES.find((v) => v.id === voiceId);
       if (voice) {
         const voicesDir = getVoicesDir();
@@ -304,8 +328,8 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
         emitConfigChanged(mainWindow, "tts.providers.piper.modelPath");
         log("piper:install success. exe:", exePath, "model:", modelPath);
       }
-    } else {
-      console.error(TAG, "piper:install failed:", result.error);
+    } else if (!result.ok) {
+      console.error(TAG, "piper:install failed");
     }
     return result;
   });

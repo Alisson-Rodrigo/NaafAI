@@ -38,7 +38,8 @@ export function liveCategory(trigger: string, detected: string): string {
   if (trigger === "retorno pessoal") return "generico";
   if (trigger === "abate pessoal" || trigger === "assistência pessoal") return "generico";
   if (Object.hasOwn(objectives, trigger) || detected === "objetivoRoubo") return "objetivo";
-  if (["ace", "firstBlood", "csAlerta", "wardAlerta", "fimDeJogo"].includes(detected)) return "generico";
+  if (["csAlerta", "wardAlerta"].includes(detected)) return "mapa";
+  if (["ace", "firstBlood", "fimDeJogo"].includes(detected)) return "generico";
   if (detected === "inibidorRespawn") return "inibidor";
   return detected;
 }
@@ -108,6 +109,8 @@ export function describeLive(trigger: string, snapshot: GameSnapshot): string {
     return own?.items.some(i => i.name === name) && /^[\p{L} '\-]{2,42}$/u.test(name)
       ? "Item concluído. " + name + "." : "Item concluído.";
   }
+  const spike = /^você bateu powerspike de ([1-3]) itens?$/.exec(trigger);
+  if (spike) return spike[1] === "1" ? "Primeiro item principal concluído." : spike[1] + " itens principais concluídos.";
   if (trigger === "ouro parado alto") return "Você tem " + Math.floor(snapshot.activePlayerGold) + " de ouro.";
   if (trigger === "perdemos inibidor") return "Inibidor aliado destruído.";
   if (trigger === "pegamos inibidor inimigo") return "Inibidor inimigo destruído.";

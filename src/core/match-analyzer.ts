@@ -1,4 +1,6 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { fullId } from "./player-id";
+import { roleOf, type SessionRow } from "../shared/history";
+import { readdir, readFile, lstat, open } from "node:fs/promises";
 import path from "node:path";
 import type { SessionSummary } from "../shared/types";
 
@@ -47,6 +49,20 @@ function parseJsonLines(rawText: string): RawEntry[] {
     .filter(Boolean);
 }
 
+function localPlayer(entry: RawEntry): RawEntry | undefined {
+  const { activePlayer, allPlayers } = entry.data;
+  const owner = fullId(activePlayer);
+  if (Number.isInteger(entry.activePlayerIndex)) {
+    const player = allPlayers[entry.activePlayerIndex];
+    if (owner && fullId(player) && fullId(player) !== owner) return;
+    return player;
+  }
+  // Older JSONL files have no activePlayerIndex. Require a unique match.
+  const candidates = allPlayers.filter((p: RawEntry) => owner ? fullId(p) === owner :
+    activePlayer?.summonerName && p?.summonerName === activePlayer.summonerName);
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
 function normalizeSnapshots(entries: RawEntry[]): SnapshotEntry[] {
   return entries
     .filter((entry) => entry.type === "api_response" && entry.data?.gameData && Array.isArray(entry.data?.allPlayers))
@@ -54,7 +70,7 @@ function normalizeSnapshots(entries: RawEntry[]): SnapshotEntry[] {
       ts: entry.ts,
       sessionId: entry.sessionId,
       gameTime: safeNumber(entry.gameTime ?? entry.data?.gameData?.gameTime),
-      activePlayer: entry.data.allPlayers[entry.activePlayerIndex],
+      activePlayer: localPlayer(entry),
       data: entry.data
     }))
     .sort((left, right) => left.gameTime - right.gameTime);
@@ -567,17 +583,9 @@ function buildOverview(
   };
 }
 
-function buildSessionCard(analysis: any): SessionSummary {
-  return {
-    sessionId: analysis.meta.sessionId,
-    filename: analysis.meta.fileName,
-    startTime: analysis.meta.firstSnapshotAt,
-    sizeBytes: analysis.meta.sizeBytes,
-  };
-}
-
 async function analyzeFile(filePath: string): Promise<SessionAnalysis> {
-  const fileInfo = await stat(filePath);
+  const fileInfo = await lstat(filePath);
+  if (!fileInfo.isFile()) throw new Error("Arquivo inválido.");
   const cacheKey = `${fileInfo.size}:${fileInfo.mtimeMs}`;
 
   const cached = cache.get(filePath);
@@ -595,9 +603,9 @@ async function analyzeFile(filePath: string): Promise<SessionAnalysis> {
 
   const firstSnapshot = snapshots[0];
   const lastSnapshot = snapshots[snapshots.length - 1]!;
-  const sessionId = lastSnapshot.sessionId ?? path.basename(filePath).replace(/^session-/, "").replace(/\.jsonl$/, "");
+  const sessionId = path.basename(filePath).replace(/^session-/, "").replace(/\.jsonl$/, "");
   const activePlayerName = lastSnapshot.data?.activePlayer?.summonerName ?? lastSnapshot.activePlayer?.riotIdGameName ?? lastSnapshot.activePlayer?.riotId ?? "";
-  const activePlayerEntry = lastSnapshot.activePlayer ?? lastSnapshot.data?.allPlayers?.find((player: RawEntry) => player?.summonerName === activePlayerName) ?? null;
+  const activePlayerEntry = lastSnapshot.activePlayer ?? null;
   const allPlayers = Array.isArray(lastSnapshot.data?.allPlayers) ? lastSnapshot.data.allPlayers : [];
   const playerLookup = buildPlayerLookup(allPlayers);
   const activeTeam: TeamCode = activePlayerEntry?.team === "CHAOS" ? "CHAOS" : "ORDER";
@@ -625,7 +633,7 @@ async function analyzeFile(filePath: string): Promise<SessionAnalysis> {
       firstSnapshotAt: firstSnapshot.ts,
       lastSnapshotAt: lastSnapshot.ts,
       snapshotCount: snapshots.length,
-      durationSeconds: Math.round(lastSnapshot.gameTime),
+      durationSeconds: lastSnapshot.gameTime,
       durationLabel: formatClock(lastSnapshot.gameTime),
       mapName: lastSnapshot.data?.gameData?.mapName ?? "Unknown",
       gameMode: lastSnapshot.data?.gameData?.gameMode ?? "Unknown",
@@ -671,23 +679,122 @@ async function analyzeFile(filePath: string): Promise<SessionAnalysis> {
     })
   };
 
+  if (cache.size >= 5) cache.clear();
   cache.set(filePath, { cacheKey, analysis });
   return analysis;
 }
 
-export async function listSessionSummaries(sourceDir: string): Promise<SessionSummary[]> {
-  const entries = await readdir(sourceDir, { withFileTypes: true });
-  const files = entries
-    .filter((entry) => entry.isFile() && entry.name.startsWith("session-") && entry.name.endsWith(".jsonl"))
-    .map((entry) => path.join(sourceDir, entry.name));
+export interface IndexedSession extends SessionRow {
+  owner: string;
+  mode: string;
+  championKey: string;
+  recordedId: string;
+  sizeBytes: number;
+}
 
-  const analyses = await Promise.all(files.map((filePath) => analyzeFile(filePath)));
-  return analyses
-    .map(buildSessionCard)
-    .sort((left, right) => String(right.sessionId).localeCompare(String(left.sessionId)));
+const summaries = new Map<string, { key: string; row: IndexedSession }>();
+const validId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,100}$/.test(id);
+
+function indexFrame(frame: RawEntry, sessionId: string, sizeBytes: number): IndexedSession | undefined {
+  if (frame?.type !== "api_response" || !Array.isArray(frame.data?.allPlayers)) return;
+  const { gameData, activePlayer, events } = frame.data;
+  const player = localPlayer(frame);
+  const duration = frame.gameTime ?? gameData?.gameTime;
+  const end = Date.parse(frame.ts);
+  if (!Number.isFinite(new Date(end - Math.round(duration * 1000)).getTime())) return;
+  if (!gameData || !Number.isFinite(end) || !Number.isFinite(duration) || duration < 0 ||
+      typeof player?.championName !== "string" || !player.championName) return;
+  const { kills, deaths, assists, creepScore: cs } = player.scores ?? {};
+  if (![kills, deaths, assists, cs].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+  const mode = typeof gameData.gameMode === "string" ? gameData.gameMode.toUpperCase() : "";
+  const result = Array.isArray(events?.Events)
+    ? events.Events.find((e: RawEntry) => e?.EventName === "GameEnd")?.Result : undefined;
+  const raw = player.rawChampionName;
+  return {
+    sessionId, sizeBytes, recordedId: validId(frame.sessionId) ? frame.sessionId : sessionId,
+    owner: (fullId(activePlayer) ?? fullId(player) ?? "").toLowerCase(),
+    startedAt: end - Math.round(duration * 1000), duration, mode,
+    champion: player.championName, championKey: typeof raw === "string" && raw.startsWith("game_character_displayname_")
+      ? raw.slice("game_character_displayname_".length) : player.championName,
+    role: roleOf(player.position), kills, deaths, assists, cs, official: false,
+    outcome: mode === "PRACTICETOOL" ? "training" : result === "Win" ? "win" : result === "Lose" ? "loss" : "unknown",
+  };
+}
+
+// Read backwards by complete lines. Most sessions need only the last block, even for a long game.
+async function readSummary(file: string, id: string): Promise<IndexedSession | undefined> {
+  const info = await lstat(file);
+  if (!info.isFile()) return;
+  const key = info.size + ":" + info.mtimeMs;
+  const cached = summaries.get(file);
+  if (cached?.key === key) return cached.row;
+  const handle = await open(file, "r");
+  try {
+    let tail = Buffer.alloc(0);
+    let offset = info.size;
+    while (offset > 0) {
+      const length = Math.min(offset, 128 * 1024);
+      offset -= length;
+      const block = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(block, 0, length, offset);
+      if (bytesRead !== length) return;
+      const bytes = Buffer.concat([block, tail]);
+      const split = offset ? bytes.indexOf(10) : -1;
+      if (offset && split === -1) {
+        if (bytes.length > 4 * 1024 * 1024) return;
+        tail = bytes;
+        continue;
+      }
+      tail = bytes.subarray(0, Math.max(split, 0));
+      const lines = bytes.toString("utf8", split + 1).split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].trim()) continue;
+        try {
+          const row = indexFrame(JSON.parse(lines[i]), id, info.size);
+          if (row) {
+            summaries.set(file, { key, row });
+            return row;
+          }
+        } catch { /* An interrupted write can leave a partial last line. */ }
+      }
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function getIndexedSession(dir: string, id: string) {
+  if (!validId(id)) return;
+  return readSummary(path.join(dir, "session-" + id + ".jsonl"), id).catch(() => undefined);
+}
+
+export async function indexSessions(sourceDir: string) {
+  const rows: IndexedSession[] = [];
+  let skipped = 0;
+  const entries = await readdir(sourceDir, { withFileTypes: true }).catch(error => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith("session-") || !entry.name.endsWith(".jsonl")) continue;
+    const id = entry.name.slice(8, -6);
+    const row = await getIndexedSession(sourceDir, id);
+    if (row) rows.push(row);
+    else skipped++;
+  }
+  rows.sort((a, b) => b.startedAt - a.startedAt || b.duration - a.duration);
+  return { rows, skipped };
+}
+
+export async function listSessionSummaries(sourceDir: string): Promise<SessionSummary[]> {
+  const { rows } = await indexSessions(sourceDir);
+  return rows.map(({ sessionId, startedAt, sizeBytes }) => ({
+    sessionId, filename: "session-" + sessionId + ".jsonl", startTime: new Date(startedAt).toISOString(), sizeBytes,
+  }));
 }
 
 export async function getSessionAnalysis(sourceDir: string, sessionId: string): Promise<SessionAnalysis> {
-  const filePath = path.join(sourceDir, `session-${sessionId}.jsonl`);
+  if (!validId(sessionId)) throw new Error("Sessão inválida.");
+  const filePath = path.join(sourceDir, "session-" + sessionId + ".jsonl");
   return analyzeFile(filePath);
 }

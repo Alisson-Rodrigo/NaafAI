@@ -1,3 +1,4 @@
+import { fullId } from "./player-id";
 import https from "node:https";
 
 import axios, { type AxiosError } from "axios";
@@ -58,12 +59,6 @@ export async function getSnapshot(
     if (!activePlayer || !Array.isArray(allGameData.allPlayers) || !Number.isFinite(gameTime) || gameTime < 0) return null;
 
     const allPlayers: any[] = allGameData.allPlayers;
-    const fullId = (p: any): string | undefined => {
-      const tag = p.riotIdTagLine ?? p.riotIdTagline;
-      const id = p.riotId || (p.riotIdGameName && tag
-        ? `${p.riotIdGameName}#${tag}` : p.summonerName);
-      return typeof id === "string" && /^[^#]+#[^#]+$/.test(id) ? id : undefined;
-    };
     const activeId = fullId(activePlayer);
     const activePlayerName = stripRiotTag(activeId ?? activePlayer.riotIdGameName ?? activePlayer.summonerName ?? "");
     if (!activePlayerName) return null;

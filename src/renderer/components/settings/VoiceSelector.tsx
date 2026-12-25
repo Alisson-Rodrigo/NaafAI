@@ -1,67 +1,42 @@
 import { useEffect, useState } from "react";
-import type { VoiceOption, TTSProviderType } from "../../../shared/types";
+import type { VoiceOption } from "../../../shared/types";
+import type { VoiceProfile } from "../../../shared/voice";
 
 interface Props {
-  provider: TTSProviderType;
+  provider: Exclude<VoiceProfile["provider"], "elevenlabs">;
   value: string;
-  onChange: (voiceId: string) => void;
+  onChange: (voice: string) => void;
 }
 
 export default function VoiceSelector({ provider, value, onChange }: Props) {
-  const [voices, setVoices] = useState<VoiceOption[]>([]);
-  const [loading, setLoading] = useState(false);
-
+  const [voices, setVoices] = useState<VoiceOption[]>();
+  const windows = provider === "system";
   useEffect(() => {
-    setLoading(true);
-    setVoices([]);
-
-    const load = async () => {
-      try {
-        let result: VoiceOption[] = [];
-        if (provider === "piper") {
-          result = (await window.ferroAPI.listPiperVoices()) as VoiceOption[];
-        } else if (provider === "elevenlabs") {
-          result = (await window.ferroAPI.listElevenLabsVoices()) as VoiceOption[];
-        } else if (provider === "system") {
-          result = (await window.ferroAPI.listSystemVoices()) as VoiceOption[];
-        }
-        setVoices(result);
-      } catch {
-        setVoices([]);
-      }
-      setLoading(false);
-    };
-
-    void load();
-  }, [provider]);
-
-  useEffect(() => {
-    if (loading || voices.length === 0) return;
-    const hasSelectedVoice = voices.some((v) => v.id === value);
-    if (!value || !hasSelectedVoice) {
-      onChange(voices[0].id);
-    }
-  }, [loading, voices, value, onChange]);
-
-  const label = provider === "piper" ? "Voz instalada" : provider === "elevenlabs" ? "Voz ElevenLabs" : "Voz do sistema";
-
-  return (
-    <div>
-      <label className="mb-1.5 block text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-        {label}
-      </label>
-      <select
-        className="select-field"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={loading}
-      >
-        {loading && <option>Carregando...</option>}
-        {!loading && voices.length === 0 && <option value="">Nenhuma voz encontrada</option>}
-        {voices.map((v) => (
-          <option key={v.id} value={v.id}>{v.name}</option>
-        ))}
+    let current = true;
+    const list = windows ? window.ferroAPI.listSystemVoices() : window.ferroAPI.listPiperVoices();
+    list.then(options => { if (current) setVoices(options); }).catch(() => { if (current) setVoices([]); });
+    return () => { current = false; };
+  }, [windows]);
+  const female = voices?.find(v => v.locale === "pt-BR" && v.gender === "Female");
+  const found = voices?.some(v => v.id === value);
+  return <div className="space-y-2">
+    <label className="block text-sm">
+      {windows ? "Voz do Windows" : "Modelo do Piper"}
+      <select className="select-field mt-2" value={found ? value : ""} disabled={!voices?.length}
+        onChange={e => onChange(e.target.value)}>
+        {!found && <option value="" disabled>{!voices ? "Carregando…" :
+          !voices.length ? "Nenhuma voz instalada" : "Escolha uma voz"}</option>}
+        {voices?.map(v => <option key={v.id} value={v.id}>
+          {v.name}{v.locale ? " · " + v.locale : ""}{v.gender === "Female" ? " · Feminina" : v.gender === "Male" ? " · Masculina" : ""}
+        </option>)}
       </select>
-    </div>
-  );
+    </label>
+    {windows && voices && <p className="text-xs text-slate-300">
+      {female ? female.id === value ? "Voz feminina em português do Brasil. Funciona sem internet." :
+        <button type="button" onClick={() => onChange(female.id)} className="cursor-pointer text-teal-200 hover:underline">
+          Experimentar {female.name} · Feminina em português do Brasil
+        </button> : "Nenhuma voz feminina pt-BR encontrada. Confira os pacotes de fala do Windows."}
+    </p>}
+    {voices && !found && <p className="text-xs text-amber-200">Selecione uma voz disponível. Os avisos continuam acessíveis em texto.</p>}
+  </div>;
 }
