@@ -1,0 +1,12 @@
+node_modules/
+out/
+dist/
+.env
+*.log
+logs/
+.env.*
+!.env.example
+.ferroconfig/
+.naafai/
+coverage/
+*.tsbuildinfo

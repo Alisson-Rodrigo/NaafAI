@@ -1,0 +1,95 @@
+.personality {
+  display: grid;
+  gap: 16px;
+  --accent: #7ef3db;
+  --hairline: 1px solid #a3cce521;
+}
+.personality header, .personality label, .personality-sample > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.personality h2 { font: 700 28px var(--font-display); }
+.personality h3, .personality label { font-size: 14px; font-weight: 600; }
+.personality p, .personality header span, .personality-modes span {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.personality [role=alert] { color: #ffba93; }
+.personality button { cursor: pointer; }
+.personality button:disabled { cursor: wait; }
+.personality-modes, .personality-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.personality-modes button {
+  position: relative;
+  display: grid;
+  text-align: left;
+  gap: 5px;
+  padding: 17px 20px;
+  background: #0a1d35;
+  border: var(--hairline);
+  border-radius: 14px;
+}
+.personality-modes button::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: 20px;
+  width: 15px;
+  height: 15px;
+  border: 1px solid #577691;
+  border-radius: 50%;
+}
+.personality-modes button[aria-pressed=true] {
+  border-color: #45daceaa;
+  background: linear-gradient(115deg,#0e3747,#0a233a);
+  color: var(--accent);
+}
+.personality-modes button[aria-pressed=true]::after {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 3px #0b2839;
+}
+.personality-modes strong { font: 600 20px var(--font-display); }
+.personality-options {
+  padding: 20px;
+  gap: 24px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  border: var(--hairline);
+}
+.personality-options label { border-top: var(--hairline); margin-top: 12px; padding-top: 12px; }
+.personality-options label + p { margin-top: 6px; }
+.personality-frequency {
+  display: flex;
+  padding: 4px;
+  margin: 10px 0 8px;
+  background: var(--bg-input);
+  border-radius: 10px;
+}
+.personality-frequency button { flex: 1; padding: 7px 4px; border-radius: 7px; font-size: 13px; color: var(--text-secondary); }
+.personality-frequency button[aria-pressed=true] { background: #164352; color: var(--accent); }
+.personality-sample {
+  padding: 15px 18px;
+  background: #06162a;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 10px;
+}
+.personality-sample > div { width: 100%; }
+.personality-sample .select-field { width: auto; padding: 6px 32px 6px 12px; font-size: 13px; }
+.personality-sample blockquote { font-size: 16px; color: #e9f9ff; margin-block: auto; }
+.personality-sample .btn-ghost { padding: 7px 14px; color: var(--accent); }
+@media (max-height: 650px) {
+  main > div:has(.personality) { padding-block: 14px; }
+  .personality { gap: 10px; }
+  .personality-modes button, .personality-options { padding: 12px 16px; }
+  .personality p { font-size: 12px; }
+}

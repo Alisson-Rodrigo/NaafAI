@@ -1,0 +1,53 @@
+.draft { display: grid; gap: 16px; }
+.draft header, .draft-sample { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.draft h2 { font: 700 26px var(--font-display); }
+.draft h3 { font: 600 17px var(--font-display); }
+.draft p { color: var(--text-secondary); font-size: 14px; line-height: 1.55; }
+.draft header span { font-size: 14px; color: #78e6d7; }
+.draft header span::before { content: ""; display: inline-block; margin-right: 9px; height: 7px; width: 7px; border-radius: 50%; background: currentColor; }
+.draft-empty {
+  padding: 32px;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  border-radius: 18px;
+  border: 1px solid #77cacb38;
+  background: linear-gradient(90deg, #06182d 8%, #081d35e8 45%, transparent 88%),
+    url("/guardian.png") 75% 24% / cover no-repeat, #081d35;
+}
+.draft-empty > div { width: 57%; }
+.draft-empty h3 { font-size: clamp(23px, 2.8vw, 31px); margin-bottom: 8px; }
+.draft-block { background: linear-gradient(130deg, #0d253f, #081a30); border-radius: 16px; padding: 18px 22px; border: 1px solid #8bbcc020; }
+.draft-teams { display: grid; gap: 12px; }
+.draft-team { display: grid; grid-template-columns: 120px 1fr; align-items: center; min-height: 30px; }
+.draft-team h3 { font-size: 14px; color: #7ce3d3; }
+.draft-team:nth-child(2) h3 { color: #ffa6b2; }
+.draft-team:last-child h3 { color: #bac9dc; }
+.draft-team ul { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.draft li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.pick-icon { display: grid; place-items: center; width: 30px; height: 30px; background: #193652; border: 1px solid #93d5df36; color: #a1e8ec; font-size: 11px; border-radius: 9px; }
+.draft-options { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.draft-options li { margin-top: 14px; gap: 12px; }
+.draft-options .pick-icon { width: 40px; height: 40px; }
+.draft-options h3 { color: #86ebdb; }
+.draft-options section + section h3 { color: #ffbfac; }
+.draft-sample { margin-top: 6px; }
+.draft-sample p { text-align: right; max-width: 74%; }
+.draft .btn-ghost { padding: 8px 16px; border-color: #69dfdb4f; color: #86e6dd; }
+@media (max-height: 650px) {
+  main > div:has(> .draft) { padding-block: 18px; }
+  .draft-empty { padding: 24px; min-height: 190px; }
+  .draft { gap: 12px; }
+}
+
+main > div:has(> .draft[data-state="selecting"]) { padding-block: 18px; }
+.draft[data-state="selecting"] { gap: 12px; }
+.draft[data-state="selecting"] .draft-block { padding: 14px 18px; }
+.draft-teams { gap: 8px; }
+.draft-runes { position: relative; }
+.draft-runes > .btn-ghost { position: absolute; top: 0; right: 16px; font-size: 13px; }
+.draft-runes:has(> .btn-ghost) p { padding-right: 155px; }
+.draft-options li { margin-top: 9px; }
+.draft p.draft-note { font-size: 12px; color: #96abc1; }
+.draft[data-state="disconnected"] header span { color: #afbed1; }
+.draft [role="alert"] { color: #ffcb88; }
