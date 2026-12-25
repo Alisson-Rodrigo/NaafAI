@@ -1,34 +1,42 @@
 import { readFileSync } from "node:fs";
+import { riotTLS } from "../riot-tls";
 import https from "node:https";
 
 export function parseLockfile(text: string) {
-  const [, , port, password] = text.trim().split(":");
-  if (!port || !password) throw new Error("lockfile inválido");
+  const parts = text.trim().split(":");
+  const [, , port, password, protocol] = parts;
+  if (parts.length !== 5 || protocol !== "https" || !/^\d{1,5}$/.test(port) ||
+      Number(port) < 1 || Number(port) > 65535 || !password || /[\r\n]/.test(password)) {
+    throw new Error("lockfile inválido");
+  }
   return { port: Number(port), password };
 }
 
-/** caPath: riotgames.pem baixado pelo setup.ps1 */
+/** caPath aponta para o certificado empacotado com o app. */
 export function lcuRequest<T>(lockPath: string, caPath: string, path: string, method = "GET", body?: unknown): Promise<T> {
+  if (!/^\/(?!\/)/.test(path) || /[\r\n]/.test(path)) throw new Error("Rota local inválida.");
   const { port, password } = parseLockfile(readFileSync(lockPath, "utf8"));
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
         host: "127.0.0.1", port, path, method,
         auth: `riot:${password}`,
-        ca: readFileSync(caPath),
-        checkServerIdentity: () => undefined, // certificado não lista o IP local
+        ...riotTLS(caPath),
         headers: { "Content-Type": "application/json" },
       },
       (res) => {
         let data = "";
+        res.on("error", () => reject(new Error("Resposta LCU interrompida.")));
         res.on("data", (c) => (data += c));
         res.on("end", () => {
           if ((res.statusCode ?? 500) >= 300) return reject(new Error(`LCU ${res.statusCode}`));
-          resolve((data ? JSON.parse(data) : null) as T);
+          try { resolve((data ? JSON.parse(data) : null) as T); }
+          catch { reject(new Error("Resposta LCU inválida.")); }
         });
       },
     );
-    req.on("error", reject);
+    req.setTimeout(5000, () => req.destroy(new Error("LCU sem resposta.")));
+    req.on("error", () => reject(new Error("Falha na conexão segura com o LCU.")));
     if (body) req.write(JSON.stringify(body));
     req.end();
   });

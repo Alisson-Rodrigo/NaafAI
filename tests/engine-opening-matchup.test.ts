@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("electron", () => ({
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => "mock",
+    encryptString: (s: string) => Buffer.from(s),
+    decryptString: (b: Buffer) => b.toString()
+  }
+}));
+
 let storeData: Record<string, unknown> = {};
 let currentSnapshot: Record<string, unknown> | null = null;
 let matchupCallCount = 0;
@@ -202,9 +211,31 @@ describe("engine opening matchup timing", () => {
     engine.stop();
   });
 
-  it("keeps the greeting at the start and delays matchup LLM until around 0:50", async () => {
+  it("collects game state silently before opt-in and after disabling alerts", async () => {
+    const cfg = await import("../src/main/services/config-service.js");
+    cfg.initConfigStore();
+    const { engine } = await import("../src/main/services/engine.js");
+    await engine.start();
+    currentSnapshot = makeSnapshot(10);
+    const tick = () => (engine as unknown as { tick(): Promise<void> }).tick();
+    await tick();
+    expect(engine.engineState.gameDetected).toBe(true);
+    expect(speakCalls).toEqual([]);
+    cfg.setPath("coach.tacticalAlerts", true);
+    await tick();
+    expect(speakCalls).toHaveLength(1);
+    cfg.setPath("llm.activeProvider", "zai");
+    cfg.setPath("coach.tacticalAlerts", false);
+    currentSnapshot = makeSnapshot(55);
+    await tick();
+    expect(matchupCallCount).toBe(0);
+    expect(speakCalls).toHaveLength(1);
+  });
+
+  it("keeps the greeting and the delayed matchup only when explicitly enabled", async () => {
     const configService = await import("../src/main/services/config-service.js");
     configService.initConfigStore();
+    configService.setPath("coach.tacticalAlerts", true);
     configService.setPath("llm.activeProvider", "zai");
     configService.setPath("llm.providers.zai.apiKey", "test-key");
     configService.setPath("llm.providers.zai.model", "glm-5");

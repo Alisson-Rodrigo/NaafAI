@@ -2,14 +2,20 @@ import https from "node:https";
 
 import axios, { type AxiosError } from "axios";
 
-import { settings } from "./config";
+import { app } from "electron";
+import { riotCertificatePath, riotTLS } from "./riot-tls";
 import type { CompactItem, GameSnapshot, LoggerPayload, SnapshotPlayer } from "./types";
 
-const liveClient = axios.create({
-  baseURL: settings.liveClientBaseUrl,
-  timeout: 2000,
-  httpsAgent: new https.Agent({ rejectUnauthorized: false })
-});
+let liveClient: ReturnType<typeof axios.create> | undefined;
+function getClient() {
+  if (liveClient) return liveClient;
+  const file = riotCertificatePath(app.isPackaged, app.getAppPath(), process.resourcesPath);
+  liveClient = axios.create({
+    baseURL: "https://127.0.0.1:2999", proxy: false, maxRedirects: 0, timeout: 2000,
+    httpsAgent: new https.Agent(riotTLS(file))
+  });
+  return liveClient;
+}
 
 function stripRiotTag(name: string): string {
   const idx = name.indexOf("#");
@@ -44,7 +50,7 @@ export async function getSnapshot(
   logGame?: (type: string, payload?: LoggerPayload) => Promise<void>
 ): Promise<GameSnapshot | null> {
   try {
-    const response = await liveClient.get("/liveclientdata/allgamedata");
+    const response = await getClient().get("/liveclientdata/allgamedata");
     const allGameData = (response.data ?? {}) as Record<string, any>;
 
     if (logGame) {
@@ -86,7 +92,7 @@ export async function getSnapshot(
   } catch (error) {
     const err = error as AxiosError;
     if (err.code !== "ECONNREFUSED" && err.response?.status !== 404) {
-      console.error("[Game] Erro ao buscar snapshot:", err.message);
+      console.error("[Game] Falha na leitura local.", err.code ?? "Confira o certificado da Riot.");
     }
     return null;
   }

@@ -1,7 +1,9 @@
 {
-  "name": "f.e.r.r.o",
+  "name": "naafai",
+  "productName": "NaafAI",
+  "private": true,
   "version": "1.0.2",
-  "description": "F.E.R.R.O — Ferramenta Estratégica de Resposta em Rift Online",
+  "description": "NaafAI — Coach pessoal para League of Legends",
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {
@@ -14,7 +16,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
-  "author": "Mickael - Fortech Digital",
+  "author": "Alisson Rodrigo",
+  "contributors": ["Mickael - ForTech Digital (F.E.R.R.O)"],
   "license": "MIT",
   "dependencies": {
     "adm-zip": "^0.5.16",
@@ -43,21 +46,22 @@
     "vitest": "^4.1.1"
   },
   "build": {
-    "appId": "com.mickael.fortech.ferro",
-    "productName": "F.E.R.R.O",
+    "appId": "com.alissonrodrigo.naafai",
     "directories": {
       "buildResources": "resources",
       "output": "dist"
     },
-    "icon": "resources/icon.png",
+    "icon": "resources/naafai.png",
     "files": [
       "out/**/*",
+      "THIRD-PARTY-NOTICES.md",
       "!**/*.map"
     ],
     "extraResources": [
+      { "from": "resources/riotgames.pem", "to": "riotgames.pem" },
       {
-        "from": "resources/icon.png",
-        "to": "icon.png"
+        "from": "resources/naafai.png",
+        "to": "naafai.png"
       }
     ],
     "win": {
@@ -69,8 +73,7 @@
           ]
         }
       ],
-      "icon": "resources/icon.ico",
-      "signAndEditExecutable": false
+      "icon": "resources/naafai.ico"
     }
   }
 }

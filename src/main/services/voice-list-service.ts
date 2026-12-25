@@ -32,10 +32,6 @@ export async function listElevenLabsVoices(apiKey: string): Promise<VoiceOption[
   }
 
   const startedAt = Date.now();
-  const keyHint = cleanKey.length > 8
-    ? `${cleanKey.slice(0, 4)}...${cleanKey.slice(-4)} (${cleanKey.length})`
-    : `${cleanKey.slice(0, 2)}...(${cleanKey.length})`;
-  console.log("[voices:list-elevenlabs] start key:", keyHint);
 
   const parseVoices = (payload: unknown): VoiceOption[] => {
     if (!payload || typeof payload !== "object") return [];
@@ -100,8 +96,7 @@ export async function listElevenLabsVoices(apiKey: string): Promise<VoiceOption[
               );
 
               if ((res.statusCode ?? 500) >= 400) {
-                const snippet = text.slice(0, 160).replace(/\s+/g, " ");
-                console.warn("[voices:list-elevenlabs] HTTP", res.statusCode, "from", url, snippet);
+                console.warn("[voices:list-elevenlabs] HTTP", res.statusCode, "from", url);
                 resolve(null);
                 return;
               }
@@ -111,14 +106,14 @@ export async function listElevenLabsVoices(apiKey: string): Promise<VoiceOption[
               console.log("[voices:list-elevenlabs]", url, "parsed voices:", voices.length);
               resolve(voices);
             } catch (error) {
-              console.warn("[voices:list-elevenlabs] parse error from", url, (error as Error).message);
+              console.warn("[voices:list-elevenlabs] parse error from", url);
               resolve(null);
             }
           });
         }
       );
       req.on("error", (error) => {
-        console.warn("[voices:list-elevenlabs] request error for", url, error.message);
+        console.warn("[voices:list-elevenlabs] request error for", url);
         resolve(null);
       });
       req.setTimeout(12000, () => {

@@ -45,7 +45,7 @@ export default function TabBar({ activeTab, onTabChange }: Props) {
                 className="absolute bottom-0 left-1/2 h-0.5 w-6 -translate-x-1/2 rounded-full"
                 style={{
                   background: "linear-gradient(90deg, var(--glow-purple), var(--glow-blue))",
-                  boxShadow: "0 0 8px rgba(124, 91, 245, 0.5)",
+                  boxShadow: "0 0 8px rgba(24, 200, 190, 0.5)",
                 }}
               />
             )}

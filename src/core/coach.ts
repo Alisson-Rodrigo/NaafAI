@@ -1,3 +1,4 @@
+import { liveDecision } from "./live-alerts";
 import OpenAI from "openai";
 
 import { getZaiBaseUrl, settings } from "./config";
@@ -461,8 +462,10 @@ function buildPrompt(
 export async function decideCoaching(
   snapshot: GameSnapshot,
   triggers: string[],
-  strategicContext: StrategicContext
+  strategicContext: StrategicContext,
+  mode?: "live"
 ): Promise<CoachDecision> {
+  if (mode === "live") return liveDecision(snapshot, triggers);
   const priority = heuristicAlert(snapshot, triggers);
   const fallback = fallbackMessage(priority);
 
@@ -546,10 +549,8 @@ export async function decideCoaching(
     message = (completion.choices?.[0]?.message?.content ?? "").trim();
     llmTokens = completion.usage ?? null;
   } catch (error) {
-    const err = error as Error;
     llmMs = Math.round(performance.now() - llmStart);
-    llmError = err.message;
-    console.error(`[Coach] LLM erro (${llmMs}ms):`, err.message);
+    llmError = "O provedor de IA não respondeu.";
   }
 
   if (message && isTruncated(message)) {
@@ -603,7 +604,10 @@ export async function decideCoaching(
   };
 }
 
-export async function getMatchupTip(snapshot: GameSnapshot): Promise<MatchupTip | null> {
+export async function getMatchupTip(snapshot: GameSnapshot, mode?: "live"): Promise<MatchupTip | null> {
+  if (mode === "live") {
+    return { message: "Você está jogando de " + snapshot.activePlayerChampion + ".", llmMs: 0, llmTokens: null };
+  }
   const client = getClient();
   if (!client) {
     return null;
@@ -640,9 +644,8 @@ export async function getMatchupTip(snapshot: GameSnapshot): Promise<MatchupTip 
     message = (completion.choices?.[0]?.message?.content ?? "").trim();
     llmTokens = completion.usage ?? null;
   } catch (error) {
-    const err = error as Error;
     llmMs = Math.round(performance.now() - llmStart);
-    console.error(`[Coach] Matchup LLM erro (${llmMs}ms):`, err.message);
+    console.warn("[Coach] O provedor de IA não respondeu.");
   }
 
   if (!message || isTruncated(message)) {

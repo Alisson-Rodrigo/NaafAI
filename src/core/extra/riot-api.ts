@@ -16,14 +16,14 @@ export class RiotApi {
       for (let attempt = 0; attempt < 3; attempt++) {
         await new Promise((r) => setTimeout(r, this.gapMs));
         const res = await this.http(`https://${host}.api.riotgames.com${path}`, {
-          headers: { "X-Riot-Token": this.key },
+          headers: { "X-Riot-Token": this.key }, redirect: "error",
         });
         if (res.status === 429) {
           const wait = Number(res.headers.get("retry-after") ?? 1);
           await new Promise((r) => setTimeout(r, wait * 1000));
           continue;
         }
-        if (!res.ok) throw new Error(`Riot API ${res.status}: ${path}`);
+        if (!res.ok) throw new Error(`Riot API ${res.status}`);
         return (await res.json()) as T;
       }
       throw new Error("Limite da Riot API excedido");

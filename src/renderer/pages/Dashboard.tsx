@@ -56,7 +56,7 @@ export default function Dashboard() {
           className="text-5xl font-bold tracking-tight"
           style={{ fontFamily: "var(--font-display)", color: "var(--text-primary)" }}
         >
-          F.E.R.R.O Coach
+          Naaf<span className="brand-accent">AI</span>
         </h1>
 
         <div className="mt-4 flex items-center gap-2">
@@ -80,7 +80,7 @@ export default function Dashboard() {
             ? `Coaching ${engine.activeChampion || "ativo"} — ${Math.floor(engine.gameTime / 60)}:${String(Math.floor(engine.gameTime % 60)).padStart(2, "0")}`
             : engine.status === "error"
               ? engine.errorMessage || "Erro desconhecido"
-              : "Estou rodando. Pode jogar sua partida que eu falo tudo pra você."}
+              : "Os avisos por voz podem ser ativados em Configurações."}
         </p>
       </div>
 

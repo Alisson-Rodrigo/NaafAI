@@ -1,16 +1,15 @@
 import { existsSync, createWriteStream } from "fs";
 import { mkdir, unlink } from "fs/promises";
 import path from "path";
-import os from "os";
+import { PROFILE_DIR } from "./profile";
 import https from "https";
 import http from "http";
 import type { BrowserWindow } from "electron";
 import { IPC } from "../../shared/channels";
 import type { PiperVoiceOption, PiperStatus } from "../../shared/types";
 
-const FERROCONFIG_DIR = path.join(os.homedir(), ".ferroconfig");
-const PIPER_DIR = path.join(FERROCONFIG_DIR, "piper");
-const VOICES_DIR = path.join(FERROCONFIG_DIR, "voices");
+const PIPER_DIR = path.join(PROFILE_DIR, "piper");
+const VOICES_DIR = path.join(PROFILE_DIR, "voices");
 const PIPER_EXE = path.join(PIPER_DIR, "piper.exe");
 
 const PIPER_BINARY_URL =
@@ -54,7 +53,7 @@ function downloadFile(url: string, destPath: string, onProgress?: (percent: numb
   return new Promise((resolve, reject) => {
     const follow = (currentUrl: string) => {
       const client = currentUrl.startsWith("https") ? https : http;
-      client.get(currentUrl, { headers: { "User-Agent": "FerroConfig/1.0" } }, (res) => {
+      client.get(currentUrl, { headers: { "User-Agent": "NaafAI/1.0" } }, (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           const location = res.headers.location;
           const resolved = location.startsWith("http") ? location : new URL(location, currentUrl).href;
@@ -111,7 +110,7 @@ export async function installPiper(
 
     // Step 1: Download piper binary zip
     if (!existsSync(PIPER_EXE)) {
-      const zipPath = path.join(FERROCONFIG_DIR, "piper.zip");
+      const zipPath = path.join(PROFILE_DIR, "piper.zip");
       send("downloading_binary", 0, "Baixando Piper...");
 
       await downloadFile(PIPER_BINARY_URL, zipPath, (p) => {
@@ -119,11 +118,11 @@ export async function installPiper(
       });
 
       // Step 2: Extract zip — the zip contains a nested piper/ folder,
-      // so we extract to FERROCONFIG_DIR which creates FERROCONFIG_DIR/piper/
+      // so we extract to PROFILE_DIR which creates PROFILE_DIR/piper/
       send("extracting", 0, "Extraindo Piper...");
       const AdmZip = (await import("adm-zip")).default;
       const zip = new AdmZip(zipPath);
-      zip.extractAllTo(FERROCONFIG_DIR, true);
+      zip.extractAllTo(PROFILE_DIR, true);
       send("extracting", 100, "Piper extraído");
 
       await unlink(zipPath).catch(() => {});

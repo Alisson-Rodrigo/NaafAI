@@ -1,0 +1,140 @@
+.welcome {
+  --seafoam: #66f3dc;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: clamp(24px, 6vh, 68px) 7.2vw clamp(22px, 4.8vh, 52px);
+  color: #f5faff;
+  background:
+    linear-gradient(0deg, #010e22ec, transparent 23%),
+    linear-gradient(90deg, #020e23b8, #020e2350 39%, transparent 70%),
+    url("/guardian.png") 62% 34% / cover no-repeat, #031328;
+}
+
+.welcome header { display: flex; }
+.welcome .brand { font-size: 30px; }
+.welcome-copy, .voice-setup { margin-block: auto; padding-block: 32px; }
+.welcome-copy { width: min(44vw, 490px); }
+.welcome-kicker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #f2d69d;
+  font-size: 12px;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.welcome-kicker::before {
+  content: "";
+  width: 44px;
+  height: 10px;
+  background: currentColor;
+  clip-path: polygon(0 45%, 78% 45%, 89% 0, 100% 50%, 89% 100%, 78% 55%, 0 55%);
+}
+.welcome h1 {
+  font: 700 clamp(58px, min(7.65vw, 11.7vh), 116px)/.99 var(--font-display);
+  letter-spacing: -.03em;
+  margin: 20px 0 0;
+}
+.welcome-summary {
+  margin: clamp(16px, 3vh, 32px) 0 clamp(24px, 4.8vh, 50px);
+  max-width: 22em;
+  color: #c2d2e7;
+  font-size: clamp(16px, 1.67vw, 21px);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.welcome button { cursor: pointer; transition: background .2s ease, box-shadow .2s ease; }
+.welcome button:disabled { opacity: .55; cursor: default; }
+.welcome-action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 32px;
+  border-radius: 10px;
+  padding: 0 26px;
+  min-height: 54px;
+  font: 700 17px var(--font-display);
+  color: #032234;
+  background: var(--seafoam);
+  box-shadow: 0 5px 32px #20decc25;
+}
+.welcome-action:enabled:hover {
+  background: #a4ffed;
+  box-shadow: 0 5px 34px #20decc4a;
+}
+.welcome :focus-visible, .source-credit:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 4px;
+}
+.welcome-note {
+  margin-top: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #a7bdd3;
+}
+.welcome-note svg { color: var(--seafoam); }
+.welcome footer, .welcome-step { display: flex; align-items: center; gap: 14px; }
+.welcome footer { justify-content: space-between; }
+.welcome-step { color: #b7cada; font-size: 13px; }
+.step-track {
+  width: 64px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--seafoam) 47%, transparent 47% 53%, #ffffff42 53%);
+}
+.welcome--install .step-track {
+  background: linear-gradient(to right, var(--seafoam) 47%, transparent 47% 53%, var(--seafoam) 53%);
+}
+
+.voice-setup { width: min(49vw, 540px); }
+.voice-setup h1 { font-size: clamp(34px, 4vw, 52px); margin: 0; }
+.voice-setup > p, .voice-progress {
+  margin-top: 12px;
+  font-size: 15px;
+  color: #c2d2e7;
+}
+.voice-setup fieldset { display: grid; margin: 24px 0; gap: 9px; }
+.voice-row, .voice-row label, .voice-preview, .voice-actions {
+  display: flex;
+  align-items: center;
+}
+.voice-row {
+  border-radius: 10px;
+  padding: 0 14px;
+  border: 1px solid #ffffff30;
+  background: #081d33e6;
+  gap: 12px;
+}
+.voice-row:has(:checked) { background: #073144f5; border-color: var(--seafoam); }
+.voice-row label { flex: 1; gap: 12px; min-height: 58px; cursor: pointer; font-size: 14px; }
+.voice-row input, .voice-progress progress { accent-color: var(--seafoam); }
+.voice-row small { display: block; font-size: 11px; color: var(--seafoam); }
+.voice-size { margin-left: auto; color: #abc4d6; font-size: 12px; }
+.voice-preview, .voice-back { border-radius: 8px; font-size: 14px; padding: 9px 14px; }
+.voice-preview { gap: 7px; background: #ffffff0f; color: var(--seafoam); }
+.voice-preview:enabled:hover, .voice-back:hover { background: #ffffff1f; }
+.voice-setup .voice-error { margin: 0 0 14px; color: #ffb7ae; overflow-wrap: anywhere; }
+.voice-actions { gap: 12px; }
+.voice-progress progress { width: 100%; }
+@media (max-height: 685px) {
+  .welcome { padding-block: 22px; }
+  .welcome-copy, .voice-setup { padding-block: 18px; }
+  .welcome .brand { font-size: 26px; }
+  .welcome-copy h1 { font-size: clamp(46px, 10.6vh, 72px); margin-top: 12px; }
+  .welcome-summary { margin: 14px 0 20px; }
+  .voice-row label { min-height: 47px; }
+  .voice-setup fieldset { margin: 16px 0; gap: 6px; }
+  .welcome-action { min-height: 46px; }
+  .welcome-note { margin-top: 12px; }
+}
+@media (max-width: 780px) {
+  .welcome { background-position: center, center, 54% center; padding-inline: 6vw; }
+  .welcome-copy { width: min(65vw, 390px); }
+  .voice-setup { width: min(100%, 465px); }
+  .welcome footer { flex-wrap: wrap; }
+}

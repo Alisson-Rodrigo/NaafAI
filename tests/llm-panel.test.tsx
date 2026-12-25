@@ -75,7 +75,9 @@ describe("LLM provider panel", () => {
       <LLMProviderPanel config={config} onUpdate={async () => {}} />
     );
 
-    expect(markup).toContain("Por que usar LLM?");
+    expect(markup).toContain("Quando a IA é usada?");
+    expect(markup).toContain("podem consumir créditos");
+    expect(markup).toContain("gerados localmente");
     expect(markup).toContain("Gratuito");
     expect(markup).toContain("Pago");
   });

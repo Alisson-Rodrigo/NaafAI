@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FerroConfig, StartupState, TTSProviderType, PiperVoiceOption, PiperProgress, VoiceOption } from "../../../shared/types";
 import APIKeyInput from "./APIKeyInput";
 import VoiceSelector from "./VoiceSelector";
@@ -9,7 +9,6 @@ const PROVIDERS: { id: TTSProviderType; name: string; desc: string; badge: strin
   { id: "system", name: "Sistema", desc: "Voz do Windows", badge: "Gratuito" },
 ];
 
-const elevenVoicesCache = new Map<string, VoiceOption[]>();
 
 interface Props {
   config: FerroConfig;
@@ -29,12 +28,11 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
   const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
   const [elevenVoicesMessage, setElevenVoicesMessage] = useState<string>("");
   const [startupState, setStartupState] = useState<StartupState | null>(null);
-  const attemptedAutoLoadKeys = useRef<Set<string>>(new Set());
+  const voiceRequest = useRef(0);
 
   const active = config.tts.activeProvider;
-  const elevenApiKey = config.tts.providers.elevenlabs.apiKey.trim();
+  const configured = !!config.tts.providers.elevenlabs.hasApiKey;
   const selectedElevenVoiceId = config.tts.providers.elevenlabs.voiceId;
-  const elevenCacheKey = useMemo(() => elevenApiKey, [elevenApiKey]);
   const piperNeedsRepair = Boolean(
     startupState &&
     startupState.activeTtsProvider === "piper" &&
@@ -95,20 +93,21 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
   };
 
   const loadElevenVoices = async (mode: "manual" | "auto") => {
-    if (!elevenApiKey) {
+    if (!configured) {
       setElevenVoices([]);
       setElevenVoicesMessage("Informe sua API Key para carregar as vozes.");
       return;
     }
 
+    const request = ++voiceRequest.current;
     setLoadingElevenVoices(true);
     if (mode === "manual") {
       setElevenVoicesMessage("");
     }
 
     try {
-      const voices = (await window.ferroAPI.listElevenLabsVoices(elevenApiKey)) as VoiceOption[];
-      elevenVoicesCache.set(elevenCacheKey, voices);
+      const voices = (await window.ferroAPI.listElevenLabsVoices()) as VoiceOption[];
+      if (request !== voiceRequest.current) return;
       setElevenVoices(voices);
       if (voices.length === 0) {
         setElevenVoicesMessage("Nenhuma voz retornada pela API.");
@@ -124,6 +123,7 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
         }
       }
     } catch {
+      if (request !== voiceRequest.current) return;
       setElevenVoices([]);
       setElevenVoicesMessage(
         mode === "manual"
@@ -136,26 +136,11 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
   };
 
   useEffect(() => {
-    if (active !== "elevenlabs") return;
-    if (!elevenCacheKey) {
-      setElevenVoices([]);
-      return;
-    }
-
-    const cachedVoices = elevenVoicesCache.get(elevenCacheKey);
-    if (cachedVoices && cachedVoices.length > 0) {
-      setElevenVoices(cachedVoices);
-      if (!elevenVoicesMessage) {
-        setElevenVoicesMessage(`${cachedVoices.length} voz(es) em cache.`);
-      }
-      return;
-    }
-
-    if (selectedElevenVoiceId && !attemptedAutoLoadKeys.current.has(elevenCacheKey)) {
-      attemptedAutoLoadKeys.current.add(elevenCacheKey);
-      void loadElevenVoices("auto");
-    }
-  }, [active, elevenCacheKey, selectedElevenVoiceId, elevenVoicesMessage]);
+    setElevenVoices([]);
+    setElevenVoicesMessage("");
+    setLoadingElevenVoices(false);
+    return () => { voiceRequest.current++; };
+  }, [active, configured]);
 
   useEffect(() => {
     void refreshStartupState();
@@ -335,14 +320,20 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
           <>
             <APIKeyInput
               label="ElevenLabs API Key"
-              value={config.tts.providers.elevenlabs.apiKey}
-              onChange={(v) => onUpdate("tts.providers.elevenlabs.apiKey", v)}
+              configured={configured}
+              onChange={async (value) => {
+                await onUpdate("tts.providers.elevenlabs.apiKey", value);
+                voiceRequest.current++;
+                setLoadingElevenVoices(false);
+                setElevenVoices([]);
+                setElevenVoicesMessage("");
+              }}
             />
             <div>
               <div className="mb-2 flex items-center gap-2">
                 <button
                   className="btn-ghost text-sm"
-                  disabled={loadingElevenVoices || !config.tts.providers.elevenlabs.apiKey}
+                  disabled={loadingElevenVoices || !configured}
                   onClick={() => void loadElevenVoices("manual")}
                 >
                   {loadingElevenVoices ? "Buscando..." : "Buscar vozes"}
@@ -365,7 +356,7 @@ export default function TTSProviderPanel({ config, onUpdate }: Props) {
               >
                 {elevenVoices.length === 0 && (
                   <option value="">
-                    {selectedElevenVoiceId ? "Restaurando voz salva..." : "Clique em \"Buscar vozes\""}
+                    {selectedElevenVoiceId ? "Voz salva. Clique em Buscar vozes para alterar." : "Clique em \"Buscar vozes\""}
                   </option>
                 )}
                 {elevenVoices.map((v) => (

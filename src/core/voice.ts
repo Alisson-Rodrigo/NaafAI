@@ -207,11 +207,7 @@ function elevenLabsSynthesizePcm(text: string): Promise<Buffer> {
         res.on("end", () => {
           const out = Buffer.concat(chunks);
           if ((res.statusCode ?? 500) >= 400) {
-            const body = out.toString("utf8").trim();
-            const message = body
-              ? `ElevenLabs HTTP ${res.statusCode}: ${body}`
-              : `ElevenLabs HTTP ${res.statusCode}`;
-            reject(new Error(message));
+            reject(new Error("ElevenLabs HTTP " + res.statusCode));
             return;
           }
           resolve(out);
@@ -230,7 +226,7 @@ async function speakWithElevenLabs(text: string): Promise<SpeakResult> {
   const generateStart = performance.now();
   const pcm = await elevenLabsSynthesizePcm(text);
   const wavBuffer = pcmToWavBuffer(pcm, 16000);
-  const tempFile = path.join(tmpdir(), `ferro-elevenlabs-${Date.now()}.wav`);
+  const tempFile = path.join(tmpdir(), `naafai-elevenlabs-${Date.now()}.wav`);
 
   const finalWav = settings.ttsVolume < 0.99 ? scaleWavVolume(wavBuffer, settings.ttsVolume) : wavBuffer;
   await writeFile(tempFile, finalWav);

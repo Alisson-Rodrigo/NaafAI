@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#d4fffa"/>
+      <stop offset=".52" stop-color="#65f9e1"/>
+      <stop offset="1" stop-color="#17b4d1"/>
+    </linearGradient>
+    <path id="ear" d="M4 4 38 27 28 34 15 22 22 40 11 49Z"/>
+    <path id="cheek" d="M4 60 35 32 50 61 65 32 96 60 76 64 83 70 63 76 50 95 37 76 17 70 24 64Z"/>
+  </defs>
+  <g fill="url(#ice)">
+    <use href="#ear"/>
+    <use href="#ear" transform="translate(100 0) scale(-1 1)"/>
+    <use href="#cheek"/>
+  </g>
+  <path fill="#032237" d="m20 51 18 4 6 10-14-5zm60 0-18 4-6 10 14-5zM43 77h14l-7 9z"/>
+  <path fill="#fbda91" d="m50 11 4 16 9 4-9 4-4 15-4-15-9-4 9-4z"/>
+</svg>

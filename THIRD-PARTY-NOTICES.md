@@ -2,7 +2,7 @@
 
 ## F.E.R.R.O
 
-O NaafAI parte do F.E.R.R.O 1.0.2, de Mickael e ForTech Digital. O código original, a identidade visual e os créditos da base foram mantidos nesta etapa. A autoria declarada no pacote é “Mickael - Fortech Digital”.
+O NaafAI parte do F.E.R.R.O 1.0.2, de Mickael e ForTech Digital. O pacote original declara a autoria de “Mickael - Fortech Digital”. A marca, a ilustração de boas-vindas e os ícones do NaafAI foram criados para este projeto. O código derivado do F.E.R.R.O mantém os créditos e a licença abaixo.
 
 - [Código original](https://github.com/fortechdigital/F.E.R.R.O/tree/11e5a38ea9a2dab1e62b6f24abf3f5bfe15f5e30)
 - [Créditos e licença declarada no README](https://github.com/fortechdigital/F.E.R.R.O/blob/11e5a38/readme.md)

@@ -47,8 +47,12 @@ export type LLMProviderType = "none" | "zai" | "openai" | "gemini";
 export type TTSProviderType = "piper" | "elevenlabs" | "system";
 export type MessageMode = "serio" | "meme" | "puto";
 
-export interface LLMProviderConfig {
+export interface KeyField {
   apiKey: string;
+  hasApiKey?: boolean;
+}
+
+export interface LLMProviderConfig extends KeyField {
   endpoint: string;
   model: string;
 }
@@ -59,6 +63,8 @@ export interface MessageCategoryConfig {
 }
 
 export interface FerroConfig {
+  credentialsLocked?: boolean;
+  riot?: KeyField;
   llm: {
     activeProvider: LLMProviderType;
     providers: {
@@ -76,8 +82,7 @@ export interface FerroConfig {
         modelPath: string;
         speaker: number;
       };
-      elevenlabs: {
-        apiKey: string;
+      elevenlabs: KeyField & {
         voiceId: string;
       };
       system: {
@@ -86,6 +91,7 @@ export interface FerroConfig {
     };
   };
   coach: {
+    tacticalAlerts?: boolean;
     messageMode: MessageMode;
   };
   game: {

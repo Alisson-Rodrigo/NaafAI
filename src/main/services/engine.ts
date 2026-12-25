@@ -23,10 +23,10 @@ const OPENING_MATCHUP_MAX_SECONDS = 120;
 
 type LoadedCore = {
   analyzeSnapshot: (snapshot: GameSnapshot, state: LoopStateShape) => Promise<AnalyzeSnapshotResult>;
-  decideCoaching: (snapshot: GameSnapshot, triggers: string[], ctx: StrategicContext) => Promise<CoachDecision>;
+  decideCoaching: (snapshot: GameSnapshot, triggers: string[], ctx: StrategicContext, mode: "live") => Promise<CoachDecision>;
   detectCategory: (priority: string | null) => string;
   getCategoryCooldown: (category: string) => number;
-  getMatchupTip: (snapshot: GameSnapshot) => Promise<MatchupTip | null>;
+  getMatchupTip: (snapshot: GameSnapshot, mode: "live") => Promise<MatchupTip | null>;
   getSnapshot: (logGame?: CoreLogger["logGame"]) => Promise<GameSnapshot | null>;
   speak: (text: string) => Promise<SpeakResult>;
   createLogger: (mode?: string) => Promise<CoreLogger>;
@@ -54,7 +54,7 @@ export class Engine extends EventEmitter {
     lastLLMMs: 0,
     lastTTSMs: 0,
     ttsStatus: "idle",
-    llmStatus: configService.getAll().llm.activeProvider === "none" ? "disabled" : "idle",
+    llmStatus: "disabled",
     piperStatus: "missing",
     errorMessage: null,
   };
@@ -234,7 +234,7 @@ export class Engine extends EventEmitter {
   private async tick() {
     const { core: c, state: st, logger: lg } = this.requireRuntime();
 
-    const snapshot = await c.getSnapshot((type, payload) => lg.logGame(type, payload));
+    const snapshot = await c.getSnapshot(c.settings.logSnapshots ? (type, payload) => lg.logGame(type, payload) : undefined);
 
     // No game running
     if (!snapshot) {
@@ -284,8 +284,13 @@ export class Engine extends EventEmitter {
     }
     st.lastGameTime = gameTime;
 
-    // Opening messages
-    const llmEnabled = configService.getAll().llm.activeProvider !== "none";
+    // Capture sessions independently of voice. Recheck the switch after asynchronous work.
+    const allowed = () => this.running && configService.alertsEnabled();
+    if (!allowed()) {
+      st.drainPendingTriggers();
+      return;
+    }
+    const llmEnabled = configService.getConfigStore().get("llm").activeProvider !== "none";
     if (!st.openingGreetingDone && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
       st.openingGreetingDone = true;
       try {
@@ -298,13 +303,13 @@ export class Engine extends EventEmitter {
       }
     }
 
-    if (!st.matchupDone && llmEnabled && gameTime >= OPENING_MATCHUP_TARGET_SECONDS && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
+    if (allowed() && !st.matchupDone && llmEnabled && gameTime >= OPENING_MATCHUP_TARGET_SECONDS && gameTime < OPENING_MATCHUP_MAX_SECONDS) {
       st.matchupDone = true;
       try {
-        const matchup = await c.getMatchupTip(snapshot);
-        if (matchup) {
+        const matchup = await c.getMatchupTip(snapshot, "live");
+        if (matchup && allowed()) {
           const tts = await c.speak(matchup.message);
-          this.updateLastMessage(matchup.message, "llm", matchup.llmMs, tts.generateMs ?? 0);
+          this.updateLastMessage(matchup.message, "heuristic", matchup.llmMs, tts.generateMs ?? 0);
           this.log({ type: "coach_speak", gameTime, message: matchup.message });
           await lg.log("matchup_tip", { gameTime, message: matchup.message, llmMs: matchup.llmMs, llmTokens: matchup.llmTokens });
           st.lastCoachingAt = gameTime;
@@ -344,14 +349,8 @@ export class Engine extends EventEmitter {
     // Coach decision
     let decision: CoachDecision;
     try {
-      if (llmEnabled) {
-        this.engineState.llmStatus = "calling";
-      }
-      // When LLM is disabled, clear the API key so coach.js skips LLM and uses fallback only
-      if (!llmEnabled) {
-        c.settings.zaiApiKey = "";
-      }
-      decision = await c.decideCoaching(snapshot, triggers, strategicContext);
+      if (!allowed()) return;
+      decision = await c.decideCoaching(snapshot, triggers, strategicContext, "live");
       this.engineState.llmStatus = llmEnabled ? "idle" : "disabled";
     } catch (err) {
       this.engineState.llmStatus = llmEnabled ? "error" : "disabled";
@@ -398,11 +397,11 @@ export class Engine extends EventEmitter {
       }
     }
 
-    if (decision.shouldSpeak) {
+    if (decision.shouldSpeak && allowed()) {
       const category = c.detectCategory(decision.priority);
 
       // Check user toggle
-      const msgCfg = configService.getAll().messages[category];
+      const msgCfg = configService.getConfigStore().get("messages")[category];
       if (msgCfg && !msgCfg.enabled) {
         this.log({ type: "msg_skipped", gameTime, message: `Categoria "${category}" desabilitada` });
         return;
@@ -446,7 +445,7 @@ export class Engine extends EventEmitter {
         st.markGroupSpoken(groupName, gameTime);
       }
 
-      // Speak
+      if (!allowed()) return;
       this.send({ type: "tts_start", message: decision.message });
       this.engineState.ttsStatus = "speaking";
       try {

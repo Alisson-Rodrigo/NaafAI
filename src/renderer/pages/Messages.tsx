@@ -265,7 +265,7 @@ function countEnabled(messages: Record<MessageCategoryId, MessageCategoryConfig>
 function isElevenLabsConfigured(config: FerroConfig): boolean {
   return (
     config.tts.activeProvider === "elevenlabs" &&
-    config.tts.providers.elevenlabs.apiKey.trim().length > 0 &&
+    config.tts.providers.elevenlabs.hasApiKey === true &&
     config.tts.providers.elevenlabs.voiceId.trim().length > 0
   );
 }
@@ -329,10 +329,12 @@ export function MessagesContent({
               className="mt-3 text-3xl font-bold tracking-tight"
               style={{ fontFamily: "var(--font-display)", color: "var(--text-primary)" }}
             >
-              Configure o que o coach deve priorizar durante a partida.
+              Defina um intervalo próprio para cada aviso.
             </h2>
             <p className="mt-3 max-w-xl text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              Escolha o modo de voz, aplique um preset e ajuste apenas os avisos que precisam de intervalo próprio.
+              {config.coach.tacticalAlerts
+                ? "Durante a partida, os avisos se limitam a fatos visíveis. As prévias podem incluir outras categorias."
+                : "Os avisos estão desligados. Para ouvi-los durante a partida, ative Avisos táticos em Configurações."}
             </p>
 
             <div className="mt-6 space-y-5">

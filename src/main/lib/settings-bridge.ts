@@ -1,5 +1,4 @@
-import { getAll } from "../services/config-service";
-import type { FerroConfig } from "../../shared/types";
+import { getConfigStore } from "../services/config-service";
 
 /**
  * Populates process.env with values from electron-store,
@@ -9,7 +8,7 @@ import type { FerroConfig } from "../../shared/types";
  * Must be called BEFORE importing any core module.
  */
 export function populateEnvFromConfig(): void {
-  const config = getAll();
+  const config = getConfigStore().store;
 
   // LLM — handle "none" provider
   if (config.llm.activeProvider === "none") {
@@ -18,7 +17,7 @@ export function populateEnvFromConfig(): void {
     process.env.ZAI_MODEL = "";
   } else {
     const active = config.llm.providers[config.llm.activeProvider];
-    process.env.ZAI_API_KEY = active.apiKey;
+    process.env.ZAI_API_KEY = "";
     process.env.ZAI_ENDPOINT = active.endpoint;
     process.env.ZAI_MODEL = active.model;
   }
@@ -55,7 +54,7 @@ export function populateEnvFromConfig(): void {
   process.env.PIPER_EXECUTABLE = config.tts.providers.piper.executablePath;
   process.env.PIPER_MODEL_PATH = config.tts.providers.piper.modelPath;
   process.env.PIPER_SPEAKER = String(config.tts.providers.piper.speaker);
-  process.env.ELEVENLABS_API_KEY = config.tts.providers.elevenlabs.apiKey;
+  process.env.ELEVENLABS_API_KEY = "";
   process.env.ELEVENLABS_VOICE_ID = config.tts.providers.elevenlabs.voiceId;
   process.env.COACH_MESSAGE_MODE = config.coach.messageMode;
 

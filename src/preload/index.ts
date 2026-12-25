@@ -35,7 +35,7 @@ const api = {
 
   // Voice listing
   listPiperVoices: () => ipcRenderer.invoke(IPC.VOICES_LIST_PIPER),
-  listElevenLabsVoices: (apiKey: string) => ipcRenderer.invoke(IPC.VOICES_LIST_ELEVENLABS, apiKey),
+  listElevenLabsVoices: () => ipcRenderer.invoke(IPC.VOICES_LIST_ELEVENLABS),
   listSystemVoices: () => ipcRenderer.invoke(IPC.VOICES_LIST_SYSTEM),
 
   // TTS / LLM

@@ -2,31 +2,31 @@
 @import "tailwindcss";
 
 :root {
-  --bg-void: #08080c;
-  --bg-surface: #0e0e15;
-  --bg-elevated: #13131d;
-  --bg-hover: #1a1a28;
-  --bg-input: #0b0b12;
+  --bg-void: #041126;
+  --bg-surface: #0a1b30;
+  --bg-elevated: #0f263e;
+  --bg-hover: #16324a;
+  --bg-input: #051327;
 
   --border-subtle: rgba(255, 255, 255, 0.06);
   --border-medium: rgba(255, 255, 255, 0.1);
 
-  --glow-purple: #7c5bf5;
-  --glow-blue: #5b8bf5;
-  --glow-violet: #9b6dff;
+  --glow-purple: #139eab;
+  --glow-blue: #127baf;
+  --glow-violet: #63dccf;
   --glow-cyan: #4dd4e6;
 
   --text-primary: #eaeaf0;
-  --text-secondary: #8e8ea0;
-  --text-muted: #55556a;
+  --text-secondary: #aebfd2;
+  --text-muted: #889fb8;
 
   --accent-green: #34d399;
   --accent-red: #f47068;
   --accent-orange: #f5a623;
-  --accent-purple: #7c5bf5;
+  --accent-purple: #139eab;
 
-  --font-display: 'Outfit', sans-serif;
-  --font-body: 'DM Sans', sans-serif;
+  --font-display: 'Outfit', 'Segoe UI', sans-serif;
+  --font-body: 'DM Sans', 'Segoe UI', sans-serif;
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -87,20 +87,20 @@ body {
 .btn-primary {
   font-family: var(--font-display);
   font-weight: 600;
-  background: linear-gradient(135deg, var(--glow-purple), var(--glow-blue));
-  color: white;
+  background: linear-gradient(135deg, #57e8d3, #4ccde9);
+  color: #032234;
   border: none;
   border-radius: var(--radius-md);
   padding: 12px 32px;
   font-size: 15px;
   cursor: pointer;
   transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.15s ease;
-  box-shadow: 0 0 20px rgba(124, 91, 245, 0.25);
+  box-shadow: 0 0 20px rgba(24, 200, 190, 0.25);
 }
 
 .btn-primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 0 30px rgba(124, 91, 245, 0.4);
+  box-shadow: 0 0 30px rgba(24, 200, 190, 0.4);
 }
 
 .btn-primary:active {
@@ -149,7 +149,7 @@ body {
 
 .input-field:focus {
   border-color: var(--glow-purple);
-  box-shadow: 0 0 0 3px rgba(124, 91, 245, 0.1);
+  box-shadow: 0 0 0 3px rgba(24, 200, 190, 0.1);
 }
 
 .input-field::placeholder {
@@ -284,3 +284,17 @@ body {
   border-color: rgba(244, 112, 104, 0.28);
   color: var(--accent-red);
 }
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .36em;
+  color: #f4fbff;
+  font: 700 22px/1 var(--font-display);
+  letter-spacing: -.025em;
+}
+.brand img { width: 1.52em; height: 1.52em; }
+.brand-accent { color: #66f3dc; }
+.source-credit { color: #a4bace; font-size: 12px; }
+.source-credit:hover { color: #e8ffff; text-decoration: underline; }
+.shell-credit { text-align: center; padding: 6px; border-top: 1px solid var(--border-subtle); }

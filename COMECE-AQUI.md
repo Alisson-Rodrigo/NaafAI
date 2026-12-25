@@ -21,20 +21,33 @@ npm.cmd test
 npm.cmd run build
 ```
 
-O primeiro `npm.cmd ci` reinstala as dependências locais conforme o arquivo de versões. Espere 176 testes em 19 arquivos nesta revisão. Para conferir se a instalação do Electron realmente produziu o executável, rode o comando abaixo na raiz.
+O primeiro `npm.cmd ci` reinstala as dependências locais conforme o arquivo de versões. A suíte da fase 1.5 tem 195 testes em 22 arquivos. Um deles é específico do Linux e será ignorado no Windows. Para conferir se a instalação do Electron realmente produziu o executável, rode o comando abaixo na raiz.
 
 ```powershell
 node -e "const fs = require('node:fs'), exe = require('electron'); if (!fs.existsSync(exe)) throw Error('Electron ausente'); console.log(exe)"
 ```
 
-Para abrir a interface em desenvolvimento, use `npm.cmd run dev`. No primeiro acesso, a janela ainda exibe **F.E.R.R.O Coach** e **Configurar Piper**. Mantenha o LoL fechado e use um perfil sem credenciais para a verificação. A instalação de voz é opcional para verificar a abertura. A base original e o projeto podem compartilhar configurações se forem executados no mesmo perfil de usuário.
+Para abrir a interface em desenvolvimento, use `npm.cmd run dev`. A janela do **NaafAI** mostra a raposa e o botão **Configurar voz**. A prévia permite escolher uma voz antes de instalar o Piper. Para conferir a abertura basta chegar à tela de boas-vindas. Teste sem credenciais reais.
+
+### Dados do NaafAI no Windows
+
+- As configurações do Electron ficam em `%APPDATA%\NaafAI\config.json`. Um perfil de teste passado com `--user-data-dir` tem sua própria configuração.
+- A pasta `%USERPROFILE%\.naafai` guarda o Piper, as vozes e os registros de partidas. Essa pasta é compartilhada pelos perfis do NaafAI do mesmo usuário do Windows.
+- O perfil do F.E.R.R.O e a pasta `.ferroconfig` permanecem intactos. Não há importação automática de credenciais, histórico ou vozes. No primeiro uso da nova identidade é preciso configurar a voz de novo.
+- Para conferir o nome e o ícone do programa sem gerar o portátil, rode `npm.cmd run build` e depois `.\node_modules\.bin\electron-builder.cmd --win --dir --publish never`. Abra `dist\win-unpacked\NaafAI.exe` e mantenha a pasta inteira junto do executável.
 
 ## Tarefas do VS Code
 
 Em **Terminal → Executar Tarefa**, selecione **NaafAI · Preparar e validar** para a instalação limpa, **NaafAI · Validar** para repetir as verificações ou **NaafAI · Abrir aplicativo** para iniciar o Electron.
 
-## Próximo passo
+## Conferir a fase 01
 
-Confira o [plano do projeto](PLANO-NaafAI.md). A validação relatada no Windows ocorreu em uma cópia isolada. Registre a validação da pasta principal separadamente. A fase 01 trata do armazenamento de chaves, das conexões e dos controles de avisos. Mantenha as chaves reais fora do projeto até concluir essa etapa.
+Na tela **Configurações → Partida e privacidade**, os avisos começam desligados. A opção de registrar a partida é independente. Os avisos ativos usam informações visíveis e regras locais. Piper e a voz do sistema funcionam sem chave de IA. Os testes manuais com um provedor externo e o uso de voz da ElevenLabs podem consumir créditos.
+
+1. Em um perfil de teste, salve uma chave fictícia da Riot. Feche e reabra o aplicativo. O campo deve ficar vazio e marcado como configurado. Substitua a chave e depois remova-a. Confira se o texto fictício não aparece em config.json, eventos ou logs.
+2. Se a proteção do sistema estiver indisponível, a gravação de uma nova chave falha. A migração mantém as chaves antigas no arquivo original se não conseguir proteger todas. Nessa situação, os valores antigos em texto aberto ficam bloqueados no aplicativo. Verifique o perfil do Windows antes de tentar outra vez.
+3. Com o jogo fechado, confira que o aplicativo aguarda uma partida. Na ferramenta de treino, confirme o reconhecimento da partida e a ausência de avisos. Ligue os avisos com uma voz local e desligue-os novamente. As conexões reais com o LoL e o LCU ainda precisam de validação no Windows.
+
+O próximo incremento é a tela **Partida atual**, descrita no [plano do projeto](PLANO-NaafAI.md).
 
 O [guia original do F.E.R.R.O](REFERENCIA-FERRO.md) foi preservado com outro nome para manter o README do NaafAI. Consulte também os [créditos](THIRD-PARTY-NOTICES.md).

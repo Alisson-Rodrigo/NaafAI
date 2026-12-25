@@ -43,7 +43,7 @@ export default function LLMProviderPanel({ config, onUpdate }: Props) {
         className="text-lg font-semibold"
         style={{ fontFamily: "var(--font-display)", color: "var(--text-primary)" }}
       >
-        Inteligencia Artificial
+        Inteligência artificial
       </h3>
 
       <div
@@ -54,10 +54,10 @@ export default function LLMProviderPanel({ config, onUpdate }: Props) {
           color: "var(--text-primary)",
         }}
       >
-        <p className="font-medium">Por que usar LLM?</p>
+        <p className="font-medium">Quando a IA é usada?</p>
         <p className="mt-1" style={{ color: "var(--text-secondary)" }}>
-          As heuristicas cobrem avisos objetivos e rapidos. A LLM entra para ler contexto, macro e timing quando nao
-          existe um gatilho tao claro, gerando dicas mais inteligentes sobre rotacao, pressao e proximo passo.
+          O aplicativo só consulta a IA quando você testa a conexão ou gera um exemplo em Mensagens.
+          Essas ações podem consumir créditos do provedor. Os avisos da partida são gerados localmente.
         </p>
       </div>
 
@@ -99,7 +99,8 @@ export default function LLMProviderPanel({ config, onUpdate }: Props) {
         <div className="card-glass space-y-4 p-5">
           <APIKeyInput
             label="API Key"
-            value={config.llm.providers[active].apiKey}
+            key={active}
+            configured={!!config.llm.providers[active].hasApiKey}
             onChange={(v) => onUpdate(`llm.providers.${active}.apiKey`, v)}
           />
           <ModelSelector
@@ -111,7 +112,7 @@ export default function LLMProviderPanel({ config, onUpdate }: Props) {
             <button
               className="btn-ghost text-sm"
               onClick={handleTest}
-              disabled={testing || !config.llm.providers[active].apiKey}
+              disabled={testing || !config.llm.providers[active].hasApiKey}
             >
               {testing ? "Testando..." : "Testar conexao"}
             </button>

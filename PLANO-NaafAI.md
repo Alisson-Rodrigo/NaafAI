@@ -2,7 +2,7 @@
 
 **Objetivo** — Criar um coach pessoal de League of Legends para Windows, em português, aproveitando o F.E.R.R.O. O primeiro resultado útil será abrir uma partida de teste, acompanhar os próprios números e revisar o desempenho no fim, sem serviço pago obrigatório.
 
-**Situação em 24/12/2026** — O relatório de Windows confirma a fase 00 em cópia isolada. O próximo passo é conferir a incorporação no diretório de trabalho. A fase 01 permanece pendente de autorização.
+**Situação em 24/12/2026** — A base e a fase 01 passaram nas verificações automáticas do Windows no repositório principal. A fase 1.5 introduz a identidade e o perfil próprios do NaafAI. A validação dos serviços reais e da proteção nativa do Windows continua pendente.
 
 ## 1. O que já temos
 
@@ -10,10 +10,10 @@ A pasta com `package.json` é a raiz do aplicativo. O [guia de abertura](COMECE-
 
 | Parte | O que existe | O que falta |
 | --- | --- | --- |
-| F.E.R.R.O v1.0.2 | Início, Última Partida, Mensagens, Configurações, registro de sessões, voz e integração opcional com IA | Conferir a execução na pasta de trabalho |
+| F.E.R.R.O v1.0.2 | Início, Última Partida, Mensagens, Configurações, registro de sessões, voz e integração opcional com IA | Validar serviços reais em ambiente de teste |
 | `riot-api.ts` | Consulta Riot ID, partida, ranque, maestria e histórico. Há fila de requisições e nova tentativa para erro 429 | Ligar à interface, tratar falhas e separar dados próprios dos dados de terceiros |
 | `scouting.ts` | Filtra aliados e participantes sem identificador na partida ativa | Adaptar a entrada para partidas encerradas. Um identificador preenchido, sozinho, não prova que o jogador esteja visível |
-| `lcu.ts` | Lê o arquivo de conexão do cliente do LoL e realiza pedidos locais | Validar porta, certificado, rotas, respostas e tempo de espera |
+| `lcu.ts` | Lê o arquivo de conexão do cliente do LoL e realiza pedidos locais | Conferir a conexão com o cliente aberto no Windows |
 | `draft.ts` | Ordena opções de escolha e banimento | Fornecer o histórico do jogador e excluir campeões indisponíveis das duas listas |
 | `goals.ts` | Avalia mortes, tropas por minuto e sequência de derrotas | Conectar a resultados válidos e permitir ajustes por função |
 | `tests/extra.test.ts` | Três casos de teste com dados simulados | Ampliar a cobertura de limites, erros e privacidade |
@@ -26,6 +26,7 @@ Os cinco módulos ficam em `src/core/extra/`. O arquivo `AGENTS.md` define seis 
 | --- | --- |
 | 0 · Base | O F.E.R.R.O abre e os testes distinguem problemas originais de problemas do kit. |
 | 1 · Segurança | Você consegue salvar, substituir e apagar uma chave sem vê-la nos registros. |
+| 1.5 · Identidade | O NaafAI abre com marca, ícone e perfil próprios. |
 | 2 · Partida atual | Você acompanha seu campeão, tempo, KDA e tropas por minuto e abre a análise ao terminar. |
 | 3 · Seleção | Você vê opções com base nas suas partidas e escolhe se deseja aplicar runas. |
 | 4 · Evolução | Você compara partidas, acompanha metas e pode receber um lembrete de pausa. |
@@ -41,25 +42,32 @@ Os cinco módulos ficam em `src/core/extra/`. O arquivo `AGENTS.md` define seis 
 | F.E.R.R.O 1.0.2 isolado | Linux, Node 24.24.0 | 173 testes em 18 arquivos, verificação de tipos e compilação aprovadas |
 | F.E.R.R.O com os cinco módulos | Linux, Node 24.24.0 | 176 testes em 19 arquivos, verificação de tipos e compilação aprovadas |
 | Cópia isolada do NaafAI | Windows, Node 24.24.0 | O relatório do usuário registra 176 testes aprovados, compilação, abertura e encerramento do Electron. A tela inicial mostrou o botão Configurar Piper. |
-| Repositório de trabalho no computador do usuário | Windows | Confirmar a instalação, o executável e as verificações após incorporar a base |
+| Repositório principal, fase 00 | Windows, Node 24.24.0 | 176 testes aprovados em 19 arquivos, tipos, build e abertura do Electron confirmados |
 
 O relatório do Windows registrou um problema ao instalar o Electron com o Node 26.15.1, mesmo com o npm indicando sucesso. A nova instalação com o Node 24.24.0 funcionou. Essa observação vale para o ambiente testado. Os arquivos de versão do projeto apontam para a versão que funcionou.
 
 - [x] Comparar o [código da base](https://github.com/fortechdigital/F.E.R.R.O/commit/11e5a38ea9a2dab1e62b6f24abf3f5bfe15f5e30) e os oito arquivos em [coach-lol-kit](https://github.com/Alisson-Rodrigo/NaafAI/tree/5c2d8482ef08f9e1485db7756054d7c1d36f5156/coach-lol-kit).
 - [x] Preparar os arquivos ausentes na raiz, manter os créditos, incluir o certificado público da Riot e preservar o kit original. O fluxo de publicação do F.E.R.R.O por tags ficou fora desta incorporação.
 - [x] Registrar a abertura e o encerramento da cópia isolada no Windows sem chaves ou voz configurada, conforme o relatório recebido.
-- [ ] Na pasta de trabalho do Windows, verificar o executável do Electron, o TypeScript, os testes e a compilação conforme [COMECE-AQUI.md](COMECE-AQUI.md). Conferir o estado do Git e preservar mudanças locais.
+- [x] Na pasta de trabalho do Windows, verificar o executável do Electron, o TypeScript, os testes e a compilação conforme [COMECE-AQUI.md](COMECE-AQUI.md). Conferir o estado do Git e preservar mudanças locais.
 
 O Vite emitiu avisos sobre importações estáticas e dinâmicas na base original. A verificação de tipos cobre `src/` e o Vitest executa a suíte de `tests/`. Permanecem sem validação a conexão com o LoL, os provedores reais de voz e IA e a versão portátil.
 
 ### Fase 1 · Proteger credenciais e conexões
 
-- [ ] Em `src/main/services/config-service.ts`, proteger as chaves da Riot, IA e voz com `safeStorage` no processo principal do Electron. Prever migração sem perda e impedir gravação em texto aberto se a proteção falhar.
-- [ ] Revisar `src/main/ipc/handlers.ts`, `src/main/lib/settings-bridge.ts` e `src/preload/index.ts`. Hoje o fluxo de configuração pode registrar valores parciais e devolver a configuração inteira à interface. A tela só precisa saber se uma chave foi configurada. Validar origem, operação e dados recebidos.
-- [ ] Corrigir a validação HTTPS em `src/core/game.ts` e revisar a verificação de identidade desativada em `lcu.ts`. Testar cada serviço local separadamente. Incluir `riotgames.pem` nos recursos da versão Windows. Hoje a configuração de recursos extras inclui apenas o ícone.
-- [ ] Criar controle para avisos táticos, desligado por padrão. Manter sem uso os alertas que revelem informação desconhecida ou ditem jogadas, mesmo quando o controle estiver ligado.
+- [x] Proteger chaves da Riot, IA e voz no processo principal com safeStorage. Migrar o conjunto de chaves antigas em uma única gravação quando a proteção estiver disponível.
+- [x] Restringir a origem e os campos de configuração aceitos por IPC. A interface mostra o estado das chaves e recebe eventos sem valores. Chaves salvas ficam fora das variáveis de ambiente.
+- [x] Fixar a raiz da Riot no Live Client e no LCU, validar a identidade local e incluir o certificado no empacotamento. Testar conexões simuladas, jogo fechado, redirecionamentos e raiz incorreta.
+- [x] Manter os avisos desligados até a ativação em Configurações. Os avisos da partida usam regras locais e fatos visíveis. A consulta à IA fica disponível por ação manual.
+- [ ] Validar a proteção nativa do Windows e os serviços locais do LoL conforme [COMECE-AQUI.md](COMECE-AQUI.md).
 
-**Aceite** — Usar uma chave fictícia reconhecível. Salvar, reiniciar, substituir e apagar. Conferir arquivos, console, respostas e eventos enviados à interface. Verificar certificado inválido, jogo fechado e avisos desligados, inclusive na inicialização automática.
+**Validação em Linux** — Node 24.24.0, TypeScript e compilação aprovados. A suíte passou em 193 de 193 testes. Os testes usaram credenciais fictícias, armazenamento de teste em disco e simulações do Electron e da rede. A interface compilada passou pela navegação e pelos controles de chaves e avisos em DOM simulado.
+
+### Fase 1.5 · Identidade do NaafAI
+
+- A tela de boas-vindas, a escolha de voz, o painel e a navegação usam a marca da raposa. Os créditos do F.E.R.R.O permanecem no rodapé e nos avisos de terceiros.
+- O nome do produto, o identificador do Windows, o ícone, o perfil do Electron e a pasta de vozes e registros são próprios. A troca não migra informações do perfil anterior. Consulte [os caminhos no Windows](COMECE-AQUI.md).
+- Validação com Node 24.24.0 no Windows, 194 testes aprovados em 22 arquivos, um teste de Linux ignorado, verificação de tipos e compilação aprovadas.
 
 ### Fase 2 · Partida atual
 
@@ -110,10 +118,6 @@ Entregar um item por vez, nesta ordem sugerida. O histórico alimenta as primeir
 Trabalhar em uma fase por vez. Manter Electron, React, TypeScript e Vitest. Preservar funcionalidades e créditos. Usar dados fictícios nos testes. Nunca ler memória do jogo, injetar código, contornar o Vanguard, simular teclado ou mouse nem identificar jogadores ocultos.
 
 Ao encerrar cada fase, registrar o que mudou, os arquivos afetados, os resultados de `npm run typecheck` e `npm test`, o teste manual e as pendências. Se uma verificação não puder ser executada, indicar o motivo. Não publicar o projeto nem avançar automaticamente.
-
-### Pedido para quando a fase 01 for autorizada
-
-> Implemente somente a fase 1 do NaafAI, seguindo AGENTS.md e este plano. Comece mapeando o fluxo de armazenamento, leitura, eventos e logs antes de mudar os serviços. Use apenas chaves fictícias e testes simulados. Preserve a experiência atual e os créditos. Garanta que chaves e fragmentos de chaves não apareçam nos registros nem retornem à interface. Cubra o armazenamento seguro, os certificados e os controles de avisos com testes. Execute a verificação de tipos, a suíte e a compilação. No fim, explique como validar cada alteração no Windows e pare antes da fase 2.
 
 ### Fontes para conferir na implementação
 

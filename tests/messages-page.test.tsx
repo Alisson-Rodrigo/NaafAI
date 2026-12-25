@@ -114,7 +114,7 @@ describe("Messages page", () => {
   it("hides voice cost when ElevenLabs is active but not fully configured", () => {
     const config = createBaseConfig();
     config.tts.activeProvider = "elevenlabs";
-    config.tts.providers.elevenlabs.apiKey = "test-key";
+    config.tts.providers.elevenlabs.hasApiKey = true;
     config.tts.providers.elevenlabs.voiceId = "";
 
     const markup = renderMessages(config);
@@ -124,7 +124,7 @@ describe("Messages page", () => {
   it("renders voice cost when ElevenLabs is fully configured", () => {
     const config = createBaseConfig();
     config.tts.activeProvider = "elevenlabs";
-    config.tts.providers.elevenlabs.apiKey = "test-key";
+    config.tts.providers.elevenlabs.hasApiKey = true;
     config.tts.providers.elevenlabs.voiceId = "voice-123";
 
     const usageSummary: ElevenLabsUsageSummary = {
@@ -163,6 +163,7 @@ describe("Messages page", () => {
   it("renders key copy with proper accents", () => {
     const markup = renderMessages(createBaseConfig());
     expect(markup).toContain("intervalo próprio");
+    expect(markup).toContain("Os avisos estão desligados");
     expect(markup).toContain("Sequência de mortes");
     expect(markup).toContain("Dragão, Barão, Arauto e Vastilarvas.");
   });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FerroConfig } from "../../shared/types";
+import APIKeyInput from "../components/settings/APIKeyInput";
 import LLMProviderPanel from "../components/settings/LLMProviderPanel";
 import TTSProviderPanel from "../components/settings/TTSProviderPanel";
 
@@ -24,17 +25,7 @@ export default function Settings() {
 
   const updateConfig = async (path: string, value: unknown) => {
     await window.ferroAPI.setConfig(path, value);
-    setConfig((prev) => {
-      if (!prev) return prev;
-      const clone = structuredClone(prev);
-      const keys = path.split(".");
-      let obj: Record<string, unknown> = clone as unknown as Record<string, unknown>;
-      for (let i = 0; i < keys.length - 1; i++) {
-        obj = obj[keys[i]] as Record<string, unknown>;
-      }
-      obj[keys[keys.length - 1]] = value;
-      return clone;
-    });
+    setConfig(await window.ferroAPI.getConfig() as FerroConfig);
   };
 
   return (
@@ -47,6 +38,18 @@ export default function Settings() {
           Configure provedores de IA e voz
         </p>
       </div>
+
+      <section className="card-glass space-y-4 p-5">
+        <h3 className="text-lg font-semibold">Partida e privacidade</h3>
+        <ToggleRow label="Avisos táticos" desc="Desligados por padrão. Você pode ouvir dados visíveis, como seu nível e ouro. O uso de voz da ElevenLabs pode consumir créditos."
+          checked={config.coach.tacticalAlerts === true}
+          onChange={v => updateConfig("coach.tacticalAlerts", v)} />
+        {config.credentialsLocked && <p role="alert" className="text-sm text-amber-300">
+          Há chaves bloqueadas. Verifique o perfil do Windows antes de substituir qualquer chave antiga.
+        </p>}
+        <APIKeyInput label="Chave da Riot" configured={!!config.riot?.hasApiKey}
+          onChange={value => updateConfig("riot.apiKey", value)} />
+      </section>
 
       <LLMProviderPanel config={config} onUpdate={updateConfig} />
       <TTSProviderPanel config={config} onUpdate={updateConfig} />
@@ -90,7 +93,7 @@ export default function Settings() {
         <div className="card-glass space-y-3 p-5">
           <ToggleRow
             label="Salvar snapshots no log"
-            desc="Grava cada estado do jogo (arquivos maiores)"
+            desc="Guarda os dados da partida no computador para a análise em Última Partida."
             checked={config.logging.logSnapshots}
             onChange={(v) => updateConfig("logging.logSnapshots", v)}
           />
@@ -125,6 +128,7 @@ function ToggleRow({
       </div>
       <button
         role="switch"
+        aria-label={label}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className="toggle-track"

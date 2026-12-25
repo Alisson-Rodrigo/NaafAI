@@ -3,9 +3,9 @@ import os from "os";
 import path from "path";
 
 describe("piper-installer", () => {
-  const FERROCONFIG_DIR = path.join(os.homedir(), ".ferroconfig");
-  const PIPER_DIR = path.join(FERROCONFIG_DIR, "piper");
-  const VOICES_DIR = path.join(FERROCONFIG_DIR, "voices");
+  const PROFILE_DIR = path.join(os.homedir(), ".naafai");
+  const PIPER_DIR = path.join(PROFILE_DIR, "piper");
+  const VOICES_DIR = path.join(PROFILE_DIR, "voices");
 
   it("PIPER_VOICES has exactly 4 voices", async () => {
     const { PIPER_VOICES } = await import("../src/main/services/piper-installer.js");
@@ -29,12 +29,12 @@ describe("piper-installer", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("getPiperDir returns path inside ~/.ferroconfig", async () => {
+  it("getPiperDir returns path inside ~/.naafai", async () => {
     const { getPiperDir } = await import("../src/main/services/piper-installer.js");
     expect(getPiperDir()).toBe(PIPER_DIR);
   });
 
-  it("getVoicesDir returns path inside ~/.ferroconfig", async () => {
+  it("getVoicesDir returns path inside ~/.naafai", async () => {
     const { getVoicesDir } = await import("../src/main/services/piper-installer.js");
     expect(getVoicesDir()).toBe(VOICES_DIR);
   });

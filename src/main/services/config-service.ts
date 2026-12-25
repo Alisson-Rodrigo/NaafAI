@@ -1,11 +1,12 @@
 import path from "path";
-import os from "os";
+import { PROFILE_DIR } from "./profile";
+import { isSecret, migrateSecrets, readConfig, seal } from "./secrets";
 import Store from "electron-store";
 import type { FerroConfig } from "../../shared/types";
 
-const FERROCONFIG_DIR = path.join(os.homedir(), ".ferroconfig");
 
 const DEFAULT_CONFIG: FerroConfig = {
+  riot: { apiKey: "" },
   llm: {
     activeProvider: "none",
     providers: {
@@ -31,7 +32,7 @@ const DEFAULT_CONFIG: FerroConfig = {
     volume: 0.8,
     providers: {
       piper: {
-        executablePath: path.join(FERROCONFIG_DIR, "piper", "piper.exe"),
+        executablePath: path.join(PROFILE_DIR, "piper", "piper.exe"),
         modelPath: "",
         speaker: -1,
       },
@@ -41,6 +42,7 @@ const DEFAULT_CONFIG: FerroConfig = {
   },
   coach: {
     messageMode: "serio",
+    tacticalAlerts: false,
   },
   game: {
     pollIntervalSeconds: 5,
@@ -79,9 +81,9 @@ const DEFAULT_CONFIG: FerroConfig = {
     generico: { enabled: true, cooldownSeconds: 30 },
   },
   logging: {
-    logsDir: path.join(FERROCONFIG_DIR, "logs"),
+    logsDir: path.join(PROFILE_DIR, "logs"),
     logSnapshots: true,
-    logLlmPayloads: true,
+    logLlmPayloads: false,
   },
   app: {
     onboardingCompleted: false,
@@ -96,6 +98,12 @@ export function initConfigStore(): Store<FerroConfig> {
     name: "config",
     defaults: DEFAULT_CONFIG,
   });
+  try {
+    const migrated = migrateSecrets(store.store);
+    if (migrated) store.store = migrated;
+  } catch {
+    console.warn("Credenciais legadas bloqueadas. A migração não foi concluída.");
+  }
   return store;
 }
 
@@ -105,19 +113,51 @@ export function getConfigStore(): Store<FerroConfig> {
 }
 
 export function getAll(): FerroConfig {
-  return getConfigStore().store;
+  return readConfig(getConfigStore().store);
 }
 
-export function get<K extends keyof FerroConfig>(key: K): FerroConfig[K] {
-  return getConfigStore().get(key);
-}
-
-export function set<K extends keyof FerroConfig>(key: K, value: FerroConfig[K]): void {
-  getConfigStore().set(key, value);
+export function getPublicConfig(): FerroConfig {
+  return readConfig(getConfigStore().store, true);
 }
 
 export function setPath(path: string, value: unknown): void {
-  getConfigStore().set(path as keyof FerroConfig, value as never);
+  const stored = isSecret(path) ? seal(value) : value;
+  // Internal setup also uses setPath, so secrets must be sealed here regardless of caller.
+  getConfigStore().set(path as keyof FerroConfig, stored as never);
+}
+
+export function validateSetting(key: string, value: unknown): void {
+  const reject = () => { throw new Error("Configuração inválida."); };
+  if (typeof key !== "string") return reject();
+  if (isSecret(key)) {
+    if (typeof value !== "string") reject();
+    return;
+  }
+  if (key === "messages") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return reject();
+    const entries = Object.entries(value);
+    if (entries.length !== Object.keys(DEFAULT_CONFIG.messages).length) return reject();
+    for (const [id, setting] of entries) {
+      if (!Object.hasOwn(DEFAULT_CONFIG.messages, id) || !setting || typeof setting !== "object" ||
+          Object.keys(setting).length !== 2 || typeof setting.enabled !== "boolean" ||
+          !Number.isInteger(setting.cooldownSeconds) || setting.cooldownSeconds < 5 || setting.cooldownSeconds > 600) reject();
+    }
+    return;
+  }
+  if (["logging.logSnapshots", "logging.logLlmPayloads", "coach.tacticalAlerts"].includes(key) && typeof value === "boolean") return;
+  if (key === "tts.volume" && typeof value === "number" && value >= 0 && value <= 1) return;
+  if (typeof value !== "string" || value.length > 1024 || /[\r\n\0]/.test(value)) return reject();
+  if (key === "llm.activeProvider" && ["none","zai","gemini","openai"].includes(value)) return;
+  if (key === "tts.activeProvider" && ["system","piper","elevenlabs"].includes(value)) return;
+  if (key === "coach.messageMode" && ["serio","meme","puto"].includes(value)) return;
+  if (/^llm\.providers\.(zai|gemini|openai)\.model$/.test(key)) return;
+  if (key === "tts.providers.elevenlabs.voiceId" && /^[a-zA-Z0-9_-]{0,128}$/.test(value)) return;
+  if (key === "tts.providers.system.voice" || key === "tts.providers.piper.modelPath") return;
+  reject();
+}
+
+export function alertsEnabled(): boolean {
+  return getConfigStore().get("coach")?.tacticalAlerts === true;
 }
 
 export function reset(): void {

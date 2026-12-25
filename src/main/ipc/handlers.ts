@@ -8,25 +8,10 @@ import { getLatestElevenLabsUsageSummary } from "../services/elevenlabs-usage-se
 import { getStartupState } from "../services/startup-state";
 import { populateEnvFromConfig } from "../lib/settings-bridge";
 import path from "path";
+import { pathToFileURL } from "node:url";
 
 const TAG = "[IPC]";
 function log(...args: unknown[]) { console.log(TAG, ...args); }
-
-function safeAsciiPreview(text: string, maxLen = 30): string {
-  // Keep log output stable on Windows terminals with non-UTF8 code pages.
-  const normalized = text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\x20-\x7E]/g, "?");
-  return normalized.length > maxLen ? normalized.slice(0, maxLen) + "..." : normalized;
-}
-
-function keyFingerprint(apiKey: string): string {
-  const clean = apiKey.trim();
-  if (!clean) return "none";
-  if (clean.length <= 8) return `${clean.slice(0, 2)}...(${clean.length})`;
-  return `${clean.slice(0, 4)}...${clean.slice(-4)} (${clean.length})`;
-}
 
 function normalizeTtsProvider(provider: string): "piper" | "elevenlabs" | "say" {
   const normalized = provider.trim().toLowerCase();
@@ -35,46 +20,63 @@ function normalizeTtsProvider(provider: string): "piper" | "elevenlabs" | "say" 
   return "say";
 }
 
-function emitConfigChanged(mainWindow: BrowserWindow, configPath: string, value: unknown): void {
-  mainWindow.webContents.send(IPC.CONFIG_CHANGED, { path: configPath, value });
+function emitConfigChanged(mainWindow: BrowserWindow, configPath: string): void {
+  mainWindow.webContents.send(IPC.CONFIG_CHANGED, { path: configPath });
 }
 
 export function registerIpcHandlers(mainWindow: BrowserWindow): void {
+  const trustedURL = (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) ||
+    pathToFileURL(path.join(__dirname, "../renderer/index.html")).href;
+  const handle: typeof ipcMain.handle = (channel, listener) => {
+    ipcMain.handle(channel, async (event, ...args) => {
+      const frame = event.senderFrame;
+      if (event.sender !== mainWindow.webContents || !frame || frame !== event.sender.mainFrame ||
+          new URL(frame.url).href.split("#")[0] !== new URL(trustedURL).href.split("#")[0]) {
+        throw new Error("Origem não autorizada.");
+      }
+      try {
+        return await listener(event, ...args);
+      } catch {
+        throw new Error("Não foi possível concluir a operação.");
+      }
+    });
+  };
+
   // ── Config ──────────────────────────────────────────
-  ipcMain.handle(IPC.CONFIG_GET, () => {
-    return configService.getAll();
+  handle(IPC.CONFIG_GET, () => {
+    return configService.getPublicConfig();
   });
 
-  ipcMain.handle(IPC.CONFIG_SET, (_e, configPath: string, value: unknown) => {
-    log("config:set", configPath, typeof value === "string" && value.length > 20 ? value.slice(0, 20) + "..." : value);
+  handle(IPC.CONFIG_SET, (_e, configPath: string, value: unknown) => {
+    configService.validateSetting(configPath, value);
     configService.setPath(configPath, value);
     engine.syncConfig();
-    emitConfigChanged(mainWindow, configPath, value);
+    emitConfigChanged(mainWindow, configPath);
   });
 
-  ipcMain.handle(IPC.CONFIG_RESET, () => {
+  handle(IPC.CONFIG_RESET, () => {
     log("config:reset");
     configService.reset();
     engine.syncConfig();
-    emitConfigChanged(mainWindow, "config", null);
+    emitConfigChanged(mainWindow, "config");
   });
 
   // ── Engine ──────────────────────────────────────────
-  ipcMain.handle(IPC.ENGINE_START, async () => {
+  handle(IPC.ENGINE_START, async () => {
     log("engine:start");
     await engine.start();
   });
 
-  ipcMain.handle(IPC.ENGINE_STOP, () => {
+  handle(IPC.ENGINE_STOP, () => {
     log("engine:stop");
     engine.stop();
   });
 
-  ipcMain.handle(IPC.ENGINE_STATUS, () => engine.engineState);
+  handle(IPC.ENGINE_STATUS, () => engine.engineState);
 
   // ── Logs ────────────────────────────────────────────
-  ipcMain.handle(IPC.LOGS_GET, () => []);
-  ipcMain.handle(IPC.ELEVENLABS_USAGE_GET, async () => {
+  handle(IPC.LOGS_GET, () => []);
+  handle(IPC.ELEVENLABS_USAGE_GET, async () => {
     try {
       const config = configService.getAll();
       return await getLatestElevenLabsUsageSummary(config.logging.logsDir);
@@ -83,13 +85,13 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
       return null;
     }
   });
-  ipcMain.handle(IPC.LOGS_CLEAR, () => {});
+  handle(IPC.LOGS_CLEAR, () => {});
 
   // ── Match Analysis ──────────────────────────────────
-  ipcMain.handle(IPC.MATCH_LIST, () => []);
-  ipcMain.handle(IPC.MATCH_GET, () => null);
+  handle(IPC.MATCH_LIST, () => []);
+  handle(IPC.MATCH_GET, () => null);
 
-  ipcMain.handle(IPC.MATCH_LAST, async () => {
+  handle(IPC.MATCH_LAST, async () => {
     try {
       const config = configService.getAll();
       const gameDir = path.join(config.logging.logsDir, "game");
@@ -111,44 +113,32 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   });
 
   // ── Voice listing ───────────────────────────────────
-  ipcMain.handle(IPC.VOICES_LIST_PIPER, async () => {
+  handle(IPC.VOICES_LIST_PIPER, async () => {
     const voices = await listPiperVoices();
     log("voices:list-piper found", voices.length, "voices");
     return voices;
   });
 
-  ipcMain.handle(IPC.VOICES_LIST_ELEVENLABS, async (_e, apiKey: string) => {
-    const started = Date.now();
-    const fingerprint = keyFingerprint(apiKey);
-    log("voices:list-elevenlabs start", "key:", fingerprint);
+  handle(IPC.VOICES_LIST_ELEVENLABS, async () => {
+    const key = configService.getAll().tts.providers.elevenlabs.apiKey;
+    if (!key) return [];
     try {
-      const voices = await listElevenLabsVoices(apiKey);
-      const elapsed = Date.now() - started;
-      const sample = voices.slice(0, 3).map((v) => `${v.name}(${v.id.slice(0, 6)}...)`).join(", ");
-      log(
-        "voices:list-elevenlabs done",
-        "count:", voices.length,
-        "ms:", elapsed,
-        sample ? "sample:" : "",
-        sample || ""
-      );
-      return voices;
-    } catch (error) {
-      const elapsed = Date.now() - started;
-      console.error(TAG, "voices:list-elevenlabs error after", elapsed, "ms:", (error as Error).message);
+      return await listElevenLabsVoices(key);
+    } catch {
       return [];
     }
   });
 
-  ipcMain.handle(IPC.VOICES_LIST_SYSTEM, async () => {
+  handle(IPC.VOICES_LIST_SYSTEM, async () => {
     const voices = await listSystemVoices();
     log("voices:list-system found", voices.length, "voices");
     return voices;
   });
 
   // ── TTS Test ────────────────────────────────────────
-  ipcMain.handle(IPC.TTS_TEST, async (_e, _provider: string, text: string) => {
-    log("tts:test provider:", _provider, "text:", safeAsciiPreview(text));
+  handle(IPC.TTS_TEST, async (_e, _provider: string, text: string) => {
+    if (!["elevenlabs", "piper", "system", "say"].includes(_provider) ||
+        typeof text !== "string" || !text.trim() || text.length > 2000) throw new Error("Prévia inválida.");
     try {
       populateEnvFromConfig();
       const config = configService.getAll();
@@ -204,14 +194,14 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
       log("tts:test success, provider:", result?.provider, "generateMs:", result?.generateMs);
       return { ok: true, provider: result?.provider, generateMs: result?.generateMs };
     } catch (error) {
-      console.error(TAG, "tts:test error:", (error as Error).message);
-      return { ok: false, error: (error as Error).message };
+      const status = /ElevenLabs HTTP (\d{3})/.exec(String(error))?.[1];
+      return { ok: false, error: status ? "ElevenLabs HTTP " + status : "Falha no teste de voz." };
     }
   });
 
   // ── LLM Test ────────────────────────────────────────
-  ipcMain.handle(IPC.LLM_TEST, async (_e, provider: string) => {
-    log("llm:test provider:", provider);
+  handle(IPC.LLM_TEST, async (_e, provider: string) => {
+    if (!["zai", "openai", "gemini"].includes(provider)) throw new Error("Provedor inválido.");
     try {
       const config = configService.getAll();
       const providerKey = provider as "zai" | "openai" | "gemini";
@@ -223,27 +213,23 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
 
       const OpenAI = (await import("openai")).default;
       const baseURL = pConfig.endpoint.replace(/\/chat\/completions\/?$/, "");
-      log("llm:test calling", baseURL, "model:", pConfig.model);
       const client = new OpenAI({ apiKey: pConfig.apiKey, baseURL });
 
       const start = Date.now();
-      const resp = await client.chat.completions.create({
+      await client.chat.completions.create({
         model: pConfig.model,
         messages: [{ role: "user", content: "Responda apenas: OK" }],
         max_tokens: 10,
       });
       const ms = Date.now() - start;
-      const message = resp.choices?.[0]?.message?.content ?? "";
-      log("llm:test success in", ms, "ms, response:", message);
-      return { ok: true, response: message, ms };
-    } catch (error) {
-      console.error(TAG, "llm:test error:", (error as Error).message);
-      return { ok: false, error: (error as Error).message };
+      return { ok: true, response: "OK", ms };
+    } catch {
+      return { ok: false, error: "Falha no teste de IA. Confira a chave e o provedor." };
     }
   });
 
   // ── LLM Coaching Test ──────────────────────────────
-  ipcMain.handle(IPC.LLM_TEST_COACHING, async () => {
+  handle(IPC.LLM_TEST_COACHING, async () => {
     try {
       const cfg = configService.getAll();
       if (cfg.llm.activeProvider === "none") {
@@ -289,15 +275,15 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
 
       return { ok: true, message: tip.message, llmMs: tip.llmMs };
     } catch (err) {
-      return { ok: false, error: (err as Error).message };
+      return { ok: false, error: "Não foi possível gerar a prévia." };
     }
   });
 
   // ── Piper ───────────────────────────────────────────
-  ipcMain.handle(IPC.PIPER_AVAILABLE_VOICES, () => PIPER_VOICES);
+  handle(IPC.PIPER_AVAILABLE_VOICES, () => PIPER_VOICES);
 
-  ipcMain.handle(IPC.PIPER_INSTALL, async (_e, voiceId: string) => {
-    log("piper:install voiceId:", voiceId);
+  handle(IPC.PIPER_INSTALL, async (_e, voiceId: string) => {
+    if (!PIPER_VOICES.some(voice => voice.id === voiceId)) throw new Error("Voz inválida.");
     const result = await installPiper(voiceId, mainWindow);
     if (result.ok) {
       const voice = PIPER_VOICES.find((v) => v.id === voiceId);
@@ -308,8 +294,8 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
         const modelPath = path.join(voicesDir, `${voice.file}.onnx`);
         configService.setPath("tts.providers.piper.executablePath", exePath);
         configService.setPath("tts.providers.piper.modelPath", modelPath);
-        emitConfigChanged(mainWindow, "tts.providers.piper.executablePath", exePath);
-        emitConfigChanged(mainWindow, "tts.providers.piper.modelPath", modelPath);
+        emitConfigChanged(mainWindow, "tts.providers.piper.executablePath");
+        emitConfigChanged(mainWindow, "tts.providers.piper.modelPath");
         log("piper:install success. exe:", exePath, "model:", modelPath);
       }
     } else {
@@ -319,23 +305,23 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   });
 
   // ── System ──────────────────────────────────────────
-  ipcMain.handle(IPC.DIALOG_SELECT_DIR, async () => {
+  handle(IPC.DIALOG_SELECT_DIR, async () => {
     const result = await dialog.showOpenDialog(mainWindow, { properties: ["openDirectory"] });
     return result.canceled ? null : result.filePaths[0];
   });
 
-  ipcMain.handle(IPC.APP_VERSION, () => app.getVersion());
+  handle(IPC.APP_VERSION, () => app.getVersion());
 
-  ipcMain.handle(IPC.APP_GET_STARTUP_STATE, () => {
+  handle(IPC.APP_GET_STARTUP_STATE, () => {
     const startup = getStartupState();
     log("app:getStartupState", startup);
     return startup;
   });
 
-  ipcMain.handle(IPC.APP_COMPLETE_ONBOARDING, () => {
+  handle(IPC.APP_COMPLETE_ONBOARDING, () => {
     log("app:completeOnboarding");
     configService.setPath("app.onboardingCompleted", true);
-    emitConfigChanged(mainWindow, "app.onboardingCompleted", true);
+    emitConfigChanged(mainWindow, "app.onboardingCompleted");
   });
 
   log("All IPC handlers registered");

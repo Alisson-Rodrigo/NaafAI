@@ -1,10 +1,14 @@
 import { app, BrowserWindow, Menu, shell } from "electron";
 import { join } from "path";
+import { build, productName } from "../../package.json";
 import { initConfigStore, getAll } from "./services/config-service";
 import { registerIpcHandlers } from "./ipc/handlers";
 import { engine } from "./services/engine";
 import { checkPiper, getPiperDir, getVoicesDir } from "./services/piper-installer";
 import { getStartupState } from "./services/startup-state";
+
+app.setName(productName);
+if (process.platform === "win32") app.setAppUserModelId(build.appId);
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -15,7 +19,7 @@ function warn(...args: unknown[]) { console.warn(TAG, ...args); }
 function err(...args: unknown[]) { console.error(TAG, ...args); }
 
 function createWindow(): void {
-  log("=== F.E.R.R.O Coach starting ===");
+  log("Starting", productName);
   log("Electron", process.versions.electron, "| Node", process.versions.node, "| Platform", process.platform);
 
   const config = initConfigStore();
@@ -48,10 +52,10 @@ function createWindow(): void {
     minHeight: 600,
     show: false,
     icon: app.isPackaged
-      ? join(process.resourcesPath, "icon.png")
-      : join(__dirname, "../../resources/icon.png"),
-    backgroundColor: "#08080c",
-    title: "F.E.R.R.O Coach",
+      ? join(process.resourcesPath, "naafai.png")
+      : join(__dirname, "../../resources/naafai.png"),
+    backgroundColor: "#041126",
+    title: productName,
     webPreferences: {
       preload: join(__dirname, "../preload/index.mjs"),
       contextIsolation: true,
@@ -76,8 +80,9 @@ function createWindow(): void {
   mainWindow.on("resized", saveBounds);
   mainWindow.on("moved", saveBounds);
 
+  mainWindow.webContents.on("will-navigate", event => event.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };
   });
 
@@ -94,7 +99,7 @@ function createWindow(): void {
     warn("Engine NOT auto-started: active TTS provider is not ready");
   }
 
-  if (process.env.ELECTRON_RENDERER_URL) {
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
     log("Loading dev server:", process.env.ELECTRON_RENDERER_URL);
     mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {

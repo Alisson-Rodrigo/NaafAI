@@ -3,12 +3,11 @@ import type { VoiceOption, TTSProviderType } from "../../../shared/types";
 
 interface Props {
   provider: TTSProviderType;
-  apiKey?: string;
   value: string;
   onChange: (voiceId: string) => void;
 }
 
-export default function VoiceSelector({ provider, apiKey, value, onChange }: Props) {
+export default function VoiceSelector({ provider, value, onChange }: Props) {
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -21,8 +20,8 @@ export default function VoiceSelector({ provider, apiKey, value, onChange }: Pro
         let result: VoiceOption[] = [];
         if (provider === "piper") {
           result = (await window.ferroAPI.listPiperVoices()) as VoiceOption[];
-        } else if (provider === "elevenlabs" && apiKey) {
-          result = (await window.ferroAPI.listElevenLabsVoices(apiKey)) as VoiceOption[];
+        } else if (provider === "elevenlabs") {
+          result = (await window.ferroAPI.listElevenLabsVoices()) as VoiceOption[];
         } else if (provider === "system") {
           result = (await window.ferroAPI.listSystemVoices()) as VoiceOption[];
         }
@@ -33,13 +32,8 @@ export default function VoiceSelector({ provider, apiKey, value, onChange }: Pro
       setLoading(false);
     };
 
-    // Debounce ElevenLabs (API key might be typing)
-    if (provider === "elevenlabs") {
-      const timer = setTimeout(load, 800);
-      return () => clearTimeout(timer);
-    }
-    load();
-  }, [provider, apiKey]);
+    void load();
+  }, [provider]);
 
   useEffect(() => {
     if (loading || voices.length === 0) return;

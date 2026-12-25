@@ -79,18 +79,18 @@ describe("config-service", () => {
     expect(getAll().tts.activeProvider).toBe("piper");
   });
 
-  it("piper executablePath points to ~/.ferroconfig/piper/piper.exe", async () => {
+  it("piper executablePath points to ~/.naafai/piper/piper.exe", async () => {
     const { initConfigStore, getAll } = await import("../src/main/services/config-service.js");
     initConfigStore();
     const p = getAll().tts.providers.piper.executablePath;
-    expect(p).toContain(".ferroconfig");
+    expect(p).toContain(".naafai");
     expect(p).toContain("piper.exe");
   });
 
-  it("logs dir points to ~/.ferroconfig/logs", async () => {
+  it("logs dir points to ~/.naafai/logs", async () => {
     const { initConfigStore, getAll } = await import("../src/main/services/config-service.js");
     initConfigStore();
-    expect(getAll().logging.logsDir).toContain(".ferroconfig");
+    expect(getAll().logging.logsDir).toContain(".naafai");
     expect(getAll().logging.logsDir).toContain("logs");
   });
 
